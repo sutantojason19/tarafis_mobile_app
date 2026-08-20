@@ -23,19 +23,29 @@ export default function InputBox({
   onChangeText,
   placeholder,
   onEndEditing,
-  isRequired
+  multiline = false,
+  numberOfLines = 1,
+  onBlur
 }) {
   return (
     <View style={styles.container}>
-      <Text style={styles.label}>
-        {title} <Text style={styles.required}>*</Text>
-      </Text>
+      <View style={styles.sectionHeader}>
+        <View style={styles.accentBar} />
+        <Text style={styles.sectionTitle}>{title} <Text style={{ color: 'red' }}>*</Text></Text>
+      </View>
       <TextInput
-        style={styles.input}
+        style={[
+          styles.input,
+          multiline && { height: 120 }
+        ]}
         value={value}
+        onBlur={onBlur}
         onChangeText={onChangeText}
         placeholder={placeholder}
         placeholderTextColor="#9CA3AF"
+        multiline={multiline}
+        numberOfLines={numberOfLines}
+        textAlignVertical={multiline ? 'top' : 'center'}
         onEndEditing={(e) => {
           console.log('[InputBox] onEndEditing fired:', e.nativeEvent?.text);
           onEndEditing?.(e);
@@ -54,14 +64,26 @@ const styles = StyleSheet.create({
     marginTop: 10,
   },
 
-  label: {
-    color: 'black',
-    fontWeight: '600',
-    fontSize: 16,
-    marginBottom: 6,
-    paddingLeft: 5,
-    paddingBottom: 10,
+  sectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 16,
+    marginTop: 16
   },
+
+accentBar: {
+  width: 5,
+  height: 25,
+  borderRadius: 999,
+  backgroundColor: '#2563EB',
+  marginRight: 14,
+},
+
+sectionTitle: {
+  fontSize: 16,
+  fontWeight: '700',
+  color: '#0F2A6B',
+},
 
   required: {
     color: 'red',
@@ -79,3 +101,4 @@ const styles = StyleSheet.create({
     width: '95%',
   },
 });
+

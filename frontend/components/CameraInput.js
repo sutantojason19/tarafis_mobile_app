@@ -1,113 +1,140 @@
-/**
- * CameraInput
- * -----------
- * Small reusable image-picker button used in forms.
- *
- * Props:
- * - title (string): Label shown above the picker. Use 'none' to hide the label.
- * - onImageSelected (function): Callback invoked with a normalized asset object:
- *      { uri: string, fileName?: string, type?: string }
- *   The callback is only called when a user successfully picks/takes a photo.
- * - image (string|object): Optional preview image. Can be a string URI or an asset-like object.
- *
- * Behavior:
- * - Requests camera + media library permissions if needed.
- * - Gives the user a choice (Camera / Gallery) to select an image.
- * - Normalizes the picked image into a predictable shape suitable for FormData.
- *
- * Notes:
- * - This component uses expo-image-picker. On bare React Native you can use react-native-image-picker
- *   or adapt the permission logic accordingly.
- * - The normalization is best-effort: we try to derive a filename/type from the URI.
- */
 import React from 'react';
-import { View, Text, TouchableOpacity, Image, StyleSheet, Alert } from 'react-native';
+import {
+  View,
+  Text,
+  TouchableOpacity,
+  Image,
+  StyleSheet,
+  Alert,
+} from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { Ionicons } from '@expo/vector-icons';
 
-/* ----------------------
- * Helper utilities
- * ---------------------- */
+/* --------------------------------------------------
+ * Helper Functions
+ * -------------------------------------------------- */
 
 /**
- * Normalize an image "asset" into a predictable shape.
- * Accepts:
- *  - an object like { uri, fileName, type }
- *  - or a plain URI string
- *
- * Returns: { uri, fileName?, type? } or null
+ * Convert image picker result into a clean reusable object:
+ * {
+ *   uri,
+ *   fileName,
+ *   type
+ * }
  */
 function ensureAssetShape(asset) {
   if (!asset) return null;
 
-  // The asset can be either an object with fields or a plain URI string
+  // Support string URI or object asset
   const uri = typeof asset === 'string' ? asset : asset.uri ?? asset;
 
-  // Attempt to determine a filename
+  // Try to detect filename
   let name = asset?.fileName ?? asset?.name;
+
   if (!name && typeof uri === 'string') {
-    // derive filename from uri path (strip query string)
     const parts = uri.split('/');
     name = parts[parts.length - 1].split('?')[0];
   }
 
-  // Attempt to determine mime type based on extension (best effort)
-  let type = asset?.type;
+  // Try to detect mime type
+  let type = asset?.mimeType ?? asset?.type;
+
   if (!type && name) {
     const ext = name.split('.').pop()?.toLowerCase();
+
     if (ext === 'jpg' || ext === 'jpeg') type = 'image/jpeg';
     else if (ext === 'png') type = 'image/png';
     else if (ext === 'heic') type = 'image/heic';
+    else if (ext === 'webp') type = 'image/webp';
   }
 
-  return { uri, fileName: name, type };
+  return {
+    uri,
+    fileName: name,
+    type,
+  };
 }
 
 /**
- * Request camera and media library permissions.
- * Returns an object { camera: 'granted'|'denied', media: 'granted'|'denied' }.
+ * Ask user for camera + gallery permissions
  */
 async function requestPermissions() {
   const cam = await ImagePicker.requestCameraPermissionsAsync();
   const media = await ImagePicker.requestMediaLibraryPermissionsAsync();
-  return { camera: cam.status, media: media.status };
+
+  return {
+    camera: cam.status,
+    media: media.status,
+  };
 }
 
-/* ----------------------
- * Component
- * ---------------------- */
+/* --------------------------------------------------
+ * Main Component
+ * -------------------------------------------------- */
 
-const CameraInput = ({ title = 'Photo', onImageSelected, image }) => {
-  // Normalize incoming preview prop to a URI for display
-  const previewUri = (image && (typeof image === 'string' ? image : image.uri)) || null;
+const CameraInput = ({
+  title = 'Photo',
 
-  // Launch the camera and handle the selection result
+  // single = one image only
+  // multiple = many images
+  mode = 'single',
+
+  // max images allowed for multiple mode
+  maxFiles = 1,
+
+  // single image preview
+  image = null,
+
+  // multiple image previews
+  images = [],
+
+  // callback for single image mode
+  onImageSelected,
+
+  // callback for multiple image mode
+  onImagesSelected,
+
+  // show red star beside title
+  required = true,
+
+  // if true = gallery only, no camera
+  galleryOnly = false,
+}) => {
+  /* --------------------------------------------------
+   * Derived values
+   * -------------------------------------------------- */
+
+  // Check if component is in multiple mode
+  const isMultiple = mode === 'multiple';
+
+  // Get preview image URI for single mode
+  const previewUri =
+    image && (typeof image === 'string' ? image : image.uri)
+      ? typeof image === 'string'
+        ? image
+        : image.uri
+      : null;
+
+  // Normalize images array
+  const normalizedImages = Array.isArray(images)
+    ? images.map(ensureAssetShape).filter(Boolean)
+    : [];
+
+  // Remaining image slots
+  const remainingSlots = Math.max(maxFiles - normalizedImages.length, 0);
+
+  /* --------------------------------------------------
+   * Camera picker
+   * -------------------------------------------------- */
+
   const pickFromCamera = async () => {
     try {
       const result = await ImagePicker.launchCameraAsync({
-        allowsEditing: true,
-        aspect: [4, 3],
-        quality: 0.8,
-      });
+        mediaTypes: ImagePicker.MediaTypeOptions.Images,
 
-      // result.canceled is true when the user dismissed the UI
-      if (result?.canceled) return;
+        // Only allow crop in single mode
+        allowsEditing: !isMultiple,
 
-      const picked = result.assets?.[0] ?? result; // support different shapes
-      const normalized = ensureAssetShape(picked);
-      if (normalized) onImageSelected?.(normalized);
-    } catch (err) {
-      console.warn('Camera error:', err);
-      Alert.alert('Error', 'Gagal membuka kamera.');
-    }
-  };
-
-  // Launch the image library (gallery) and handle the selection result
-  const pickFromLibrary = async () => {
-    try {
-      const result = await ImagePicker.launchImageLibraryAsync({
-        allowsMultipleSelection: false,
-        allowsEditing: true,
         aspect: [4, 3],
         quality: 0.8,
       });
@@ -116,83 +143,630 @@ const CameraInput = ({ title = 'Photo', onImageSelected, image }) => {
 
       const picked = result.assets?.[0] ?? result;
       const normalized = ensureAssetShape(picked);
-      if (normalized) onImageSelected?.(normalized);
+
+      if (!normalized) return;
+
+      // MULTIPLE MODE
+      if (isMultiple) {
+        // Stop if max reached
+        if (normalizedImages.length >= maxFiles) {
+          Alert.alert('Batas Tercapai', `Maksimal ${maxFiles} foto.`);
+          return;
+        }
+
+        // Add image into existing array
+        onImagesSelected?.([
+          ...normalizedImages,
+          normalized,
+        ]);
+      }
+
+      // SINGLE MODE
+      else {
+        onImageSelected?.(normalized);
+      }
+    } catch (err) {
+      console.warn('Camera error:', err);
+      Alert.alert('Error', 'Gagal membuka kamera.');
+    }
+  };
+
+  /* --------------------------------------------------
+   * Gallery picker
+   * -------------------------------------------------- */
+
+  const pickFromLibrary = async () => {
+    try {
+      // If full already
+      if (isMultiple && remainingSlots <= 0) {
+        Alert.alert('Batas Tercapai', `Maksimal ${maxFiles} foto.`);
+        return;
+      }
+
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+
+        // Multi select only for multiple mode
+        allowsMultipleSelection: isMultiple,
+
+        // Limit how many user can add
+        selectionLimit: isMultiple ? remainingSlots : 1,
+
+        allowsEditing: !isMultiple,
+        aspect: [4, 3],
+        quality: 0.8,
+      });
+
+      if (result?.canceled) return;
+
+      const pickedAssets = (result.assets || [])
+        .map(ensureAssetShape)
+        .filter(Boolean);
+
+      // MULTIPLE MODE
+      if (isMultiple) {
+        const nextImages = [
+          ...normalizedImages,
+          ...pickedAssets,
+        ].slice(0, maxFiles);
+
+        onImagesSelected?.(nextImages);
+      }
+
+      // SINGLE MODE
+      else {
+        const first = pickedAssets[0];
+        if (first) onImageSelected?.(first);
+      }
     } catch (err) {
       console.warn('Library picker error:', err);
       Alert.alert('Error', 'Gagal membuka galeri.');
     }
   };
 
-  // Entry point when user taps the button: request permissions and show source choices
-  const pickImage = async () => {
+  /* --------------------------------------------------
+   * Open picker menu
+   * -------------------------------------------------- */
+
+  const openPicker = async () => {
     try {
       const { camera, media } = await requestPermissions();
 
-      // If either permission is denied, notify the user
-      if (camera !== 'granted' || media !== 'granted') {
-        Alert.alert('Permission required', 'Camera and media permissions are needed.');
+      // If no permission
+      if (media !== 'granted' || (!galleryOnly && camera !== 'granted')) {
+        Alert.alert(
+          'Permission required',
+          'Camera and media permissions are needed.'
+        );
         return;
       }
 
-      // Offer both options: Camera or Gallery (Indonesian labels preserved)
-      Alert.alert(
-        'Pilih Sumber Gambar',
-        null,
-        [
-          { text: 'Kamera', onPress: pickFromCamera },
-          { text: 'Batal', style: 'cancel' },
-        ],
-        { cancelable: true }
-      );
+      // Gallery only mode
+      if (galleryOnly) {
+        pickFromLibrary();
+        return;
+      }
+
+      // Show option popup
+      Alert.alert('Pilih Sumber Gambar', null, [
+        { text: 'Kamera', onPress: pickFromCamera },
+        { text: 'Galeri', onPress: pickFromLibrary },
+        { text: 'Batal', style: 'cancel' },
+      ]);
     } catch (err) {
-      console.warn('Permission / picker error:', err);
+      console.warn('Permission error:', err);
       Alert.alert('Error', 'Tidak dapat mengakses kamera/galeri.');
     }
   };
 
+  /* --------------------------------------------------
+   * Remove image by index
+   * -------------------------------------------------- */
+
+  const removeImageAtIndex = (index) => {
+    if (!isMultiple) {
+      onImageSelected?.(null);
+      return;
+    }
+
+    const nextImages = normalizedImages.filter(
+      (_, i) => i !== index
+    );
+
+    onImagesSelected?.(nextImages);
+  };
+
+  /* --------------------------------------------------
+   * SINGLE MODE UI
+   * -------------------------------------------------- */
+
+  const renderSingleMode = () => {
+    return (
+      <View style={styles.singleModeContainer}>
+        {previewUri ? (
+          <View style={styles.photoCard}>
+            <Image
+              source={{ uri: previewUri }}
+              style={styles.photoPreview}
+              resizeMode="cover"
+            />
+
+            <View style={styles.photoActions}>
+              <TouchableOpacity
+                style={styles.changePhotoBtn}
+                onPress={openPicker}
+                activeOpacity={0.8}
+              >
+                <Ionicons
+                  name="camera-outline"
+                  size={18}
+                  color="#2563EB"
+                />
+                <Text style={styles.changePhotoText}>
+                  Ganti Foto
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={styles.deletePhotoBtn}
+                onPress={() => removeImageAtIndex(0)}
+                activeOpacity={0.8}
+              >
+                <Ionicons
+                  name="trash-outline"
+                  size={18}
+                  color="#DC3545"
+                />
+                <Text style={styles.deletePhotoText}>
+                  Hapus Foto
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        ) : (
+          <TouchableOpacity
+            style={styles.singleButton}
+            onPress={openPicker}
+            activeOpacity={0.8}
+          >
+            <Ionicons
+              name="camera-outline"
+              size={28}
+              color="#FFFFFF"
+            />
+            <Text style={styles.singleButtonText}>
+              Ambil Foto
+            </Text>
+          </TouchableOpacity>
+        )}
+      </View>
+    );
+  };
+
+  /* --------------------------------------------------
+   * SMALL GRID MODE
+   * For maxFiles = 2 or 5
+   * -------------------------------------------------- */
+    const renderSmallGrid = (columns) => {
+      const cells = [];
+      const fileLimit = Number(maxFiles);
+
+      for (let i = 0; i < fileLimit; i++) {
+        const img = normalizedImages[i];
+
+        const isAddSlot =
+          !img && i === normalizedImages.length;
+
+        cells.push(
+          <View
+            key={i}
+            style={[
+              styles.gridCell,
+              { width: `${100 / columns}%` },
+            ]}
+          >
+            {img ? (
+              <View style={styles.gridImageWrapper}>
+                <Image
+                  source={{ uri: img.uri }}
+                  style={styles.gridImage}
+                />
+
+                <TouchableOpacity
+                  style={styles.removeButton}
+                  onPress={() => removeImageAtIndex(i)}
+                >
+                  <Ionicons name="close" size={14} color="#fff" />
+                </TouchableOpacity>
+              </View>
+            ) : isAddSlot ? (
+              <TouchableOpacity
+                style={styles.addSlot}
+                onPress={openPicker}
+              >
+                <Ionicons name="add" size={28} color="#3B82F6" />
+              </TouchableOpacity>
+            ) : (
+              <View style={styles.emptySlot} />
+            )}
+          </View>
+        );
+      }
+
+      return <View style={styles.gridContainer}>{cells}</View>;
+    };
+
+  /* --------------------------------------------------
+   * LARGE UPLOAD MODE
+   * For maxFiles = 20+
+   * -------------------------------------------------- */
+
+  const renderLargeUploadMode = () => {
+    return (
+      <View>
+        {/* Help text */}
+        <Text style={styles.helperText}>
+          Pilih dari galeri (foto only)
+        </Text>
+
+        {/* Upload button */}
+        <TouchableOpacity
+          style={styles.largeUploadButton}
+          onPress={openPicker}
+        >
+          <Ionicons
+            name="images-outline"
+            size={26}
+            color="#3B82F6"
+          />
+
+          <Text style={styles.largeUploadButtonText}>
+            {normalizedImages.length > 0
+              ? 'Tambah Foto'
+              : 'Pilih Foto'}
+          </Text>
+        </TouchableOpacity>
+
+        {/* Counter */}
+        <Text style={styles.counterText}>
+          {normalizedImages.length}/{maxFiles} foto dipilih
+        </Text>
+
+        {/* Thumbnails */}
+        {normalizedImages.length > 0 && (
+          <View style={styles.thumbnailWrap}>
+            {normalizedImages.map((img, index) => (
+              <View
+                key={`${img.uri}-${index}`}
+                style={styles.thumbItem}
+              >
+                <Image
+                  source={{ uri: img.uri }}
+                  style={styles.thumbImage}
+                />
+
+                <TouchableOpacity
+                  style={styles.removeButton}
+                  onPress={() =>
+                    removeImageAtIndex(index)
+                  }
+                >
+                  <Ionicons
+                    name="close"
+                    size={14}
+                    color="#fff"
+                  />
+                </TouchableOpacity>
+              </View>
+            ))}
+          </View>
+        )}
+      </View>
+    );
+  };
+
+  /* --------------------------------------------------
+   * MULTIPLE MODE SWITCHER
+   * -------------------------------------------------- */
+
+  const renderMultiMode = () => {
+    const fileLimit = Number(maxFiles);
+
+    // 20 uploads = one large upload box
+    if (fileLimit >= 20) {
+      return renderLargeUploadMode();
+    }
+
+    // 1 file = 1 box
+    if (fileLimit === 1) {
+      return renderSmallGrid(1);
+    }
+
+    // 2 files = 2 boxes
+    if (fileLimit === 2) {
+      return renderSmallGrid(2);
+    }
+
+    // 3, 4, 5 files = grid with 3 columns
+    return renderSmallGrid(3);
+  };
+
+  /* --------------------------------------------------
+   * Final Render
+   * -------------------------------------------------- */
+
   return (
     <View style={styles.container}>
-      {/* Optional title; hide when title === 'none' */}
-      {title !== 'none' && (
-        <Text style={styles.title}>
-          {title}
-          <Text style={styles.required}> *</Text>
-        </Text>
-      )}
+      {/* Title */}
+      {
+        <View style={styles.sectionHeader}>
+                <View style={styles.accentBar} />
+                <Text style={styles.sectionTitle}>{title} <Text style={{ color: 'red' }}>*</Text></Text>
+        </View>
+      }
 
-      <TouchableOpacity style={styles.button} onPress={pickImage} activeOpacity={0.8}>
-        {previewUri ? (
-          // Show preview if an image/URI is provided
-          <Image source={{ uri: previewUri }} style={styles.preview} />
-        ) : (
-          // Default empty state with camera icon and label
-          <>
-            <Ionicons name="camera-outline" size={28} color="#fff" />
-            <Text style={styles.buttonText}>Take a Photo</Text>
-          </>
-        )}
-      </TouchableOpacity>
+      {/* Render correct mode */}
+      {isMultiple
+        ? renderMultiMode()
+        : renderSingleMode()}
     </View>
   );
 };
 
-/* ----------------------
+/* --------------------------------------------------
  * Styles
- * ---------------------- */
+ * -------------------------------------------------- */
+
 const styles = StyleSheet.create({
-  container: { marginVertical: 10, paddingHorizontal: 12, marginBottom: 10 },
-  title: { fontSize: 16, fontWeight: '600', color: '#333', marginBottom: 10 },
-  required: { color: 'red' },
-  button: {
-    backgroundColor: '#3B82F6',
-    borderRadius: 12,
-    width: 120,
+  sectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 16,
+    marginTop: 16
+  },
+  removeButton: {
+  position: 'absolute',
+  top: 6,
+  right: 6,
+
+  width: 32,
+  height: 32,
+  borderRadius: 16,
+
+  backgroundColor: 'rgba(0, 0, 0, 0.65)',
+
+  alignItems: 'center',
+  justifyContent: 'center',
+
+  zIndex: 10,
+  elevation: 5,
+},
+
+  accentBar: {
+    width: 5,
+    height: 25,
+    borderRadius: 999,
+    backgroundColor: '#2563EB',
+    marginRight: 14,
+  },
+
+  sectionTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: '#0F2A6B',
+  },
+
+  container: {
+    marginVertical: 10,
+    paddingHorizontal: 0,
+    marginBottom: 10,
+  },
+
+  title: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: '#333',
+    marginBottom: 10,
+  },
+
+  required: {
+    color: 'red',
+  },
+
+  helperText: {
+    fontSize: 13,
+    color: '#6B7280',
+    marginBottom: 10,
+  },
+
+  counterText: {
+    marginTop: 10,
+    fontSize: 13,
+    color: '#6B7280',
+    fontWeight: '500',
+  },
+
+  /* Single Mode */
+
+  singleButtonText: {
+    color: '#fff',
+    marginTop: 6,
+    fontWeight: '500',
+  },
+
+  singlePreview: {
+    width: 140,
     height: 120,
+    borderRadius: 12,
+  },
+
+  /* Grid */
+  gridContainer: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    marginHorizontal: -4,
+  },
+
+  gridCell: {
+    paddingHorizontal: 4,
+    marginBottom: 8,
+  },
+
+  gridImageWrapper: {
+    position: 'relative',
+  },
+
+  gridImage: {
+    width: '100%',
+    aspectRatio: 1,
+    borderRadius: 12,
+    backgroundColor: '#E5E7EB',
+  },
+
+  emptySlot: {
+    width: '100%',
+    aspectRatio: 1,
+    borderRadius: 12,
+    backgroundColor: '#F3F4F6',
+  },
+
+  addSlot: {
+    width: '100%',
+    aspectRatio: 1,
+    borderRadius: 12,
+    borderWidth: 1.5,
+    borderStyle: 'dashed',
+    borderColor: '#93C5FD',
     justifyContent: 'center',
     alignItems: 'center',
   },
-  buttonText: { color: '#fff', marginTop: 4, fontWeight: '500' },
-  preview: { width: 120, height: 120, borderRadius: 12 },
+
+  /* Large Mode */
+  largeUploadButton: {
+    minHeight: 56,
+    borderRadius: 14,
+    borderWidth: 1.5,
+    borderStyle: 'dashed',
+    borderColor: '#93C5FD',
+    backgroundColor: '#EFF6FF',
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 8,
+  },
+
+  largeUploadButtonText: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: '#3B82F6',
+  },
+
+  thumbnailWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    marginTop: 12,
+    marginHorizontal: -4,
+  },
+
+  thumbItem: {
+    width: '25%',
+    paddingHorizontal: 4,
+    marginBottom: 8,
+  },
+
+  thumbImage: {
+    width: '100%',
+    aspectRatio: 1,
+    borderRadius: 10,
+  },
+
+
+singleButtonText: {
+  color: '#FFFFFF',
+  fontSize: 16,
+  fontWeight: '700',
+},
+
+photoPreview: {
+  width: '100%',
+  height: 190,
+  borderRadius: 14,
+},
+
+photoActions: {
+  flexDirection: 'row',
+  gap: 10,
+  marginTop: 12,
+},
+
+changePhotoBtn: {
+  flex: 1,
+  minHeight: 48,
+  flexDirection: 'row',
+  alignItems: 'center',
+  justifyContent: 'center',
+  gap: 7,
+  borderWidth: 1.5,
+  borderColor: '#2563EB',
+  borderRadius: 12,
+  backgroundColor: '#EFF6FF',
+  paddingHorizontal: 10,
+},
+
+changePhotoText: {
+  color: '#2563EB',
+  fontSize: 14,
+  fontWeight: '700',
+  flexShrink: 1,
+},
+
+deletePhotoBtn: {
+  flex: 1,
+  minHeight: 48,
+  flexDirection: 'row',
+  alignItems: 'center',
+  justifyContent: 'center',
+  gap: 7,
+  borderWidth: 1.5,
+  borderColor: '#DC3545',
+  borderRadius: 12,
+  backgroundColor: '#FFF5F5',
+  paddingHorizontal: 10,
+},
+
+deletePhotoText: {
+  color: '#DC3545',
+  fontSize: 14,
+  fontWeight: '700',
+  flexShrink: 1,
+},
+
+singleModeContainer: {
+  width: '100%',
+  minHeight: 110,
+  marginTop: 12,
+  marginBottom: 20,
+},
+
+singleButton: {
+  width: '95%',
+  minHeight: 140,
+  alignSelf: 'center',
+  flexDirection: 'row',
+  alignItems: 'center',
+  justifyContent: 'center',
+  gap: 10,
+  backgroundColor: '#3B82F6',
+  borderRadius: 18,
+},
+
+photoCard: {
+  width: '95%',
+  alignSelf: 'center',
+  backgroundColor: '#FFFFFF',
+  borderRadius: 18,
+  padding: 12,
+},
 });
 
 export default CameraInput;

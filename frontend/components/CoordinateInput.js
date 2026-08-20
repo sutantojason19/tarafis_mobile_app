@@ -32,7 +32,7 @@ import { View, Text, StyleSheet, TouchableOpacity, Alert } from 'react-native';
 import * as Location from 'expo-location';
 import { Ionicons } from "@expo/vector-icons";
 
-export default function CoordinateInput({ onPress, value, target }) {
+export default function CoordinateInput({ onPress, value, target, mode = 'plain', thresholdKm = 1, }) {
   // Whether the coordinate format matches valid lat/lng syntax
   const [isValid, setIsValid] = useState(true);
 
@@ -77,93 +77,91 @@ export default function CoordinateInput({ onPress, value, target }) {
    * If yes → calls onPress(formattedCoordinate)
    * If no  → alerts user with distance info
    */
-  const getLocation = async () => {
-  try {
-    const { status } = await Location.requestForegroundPermissionsAsync();
-    if (status !== 'granted') {
-      Alert.alert('Permission denied', 'Permission to access location was denied');
-      return;
+   const getLocation = async () => {
+    try {
+      // Only require target when geofence mode is enabled
+      if (mode === 'geofence') {
+        if (
+          !target ||
+          typeof target.lat !== 'number' ||
+          typeof target.lng !== 'number'
+        ) {
+         Alert.alert(
+          'Pilih rumah sakit terlebih dahulu',
+          'Silakan pilih rumah sakit sebelum mengambil koordinat lokasi Anda.'
+        );
+          return;
+        }
+      }
+
+      const { status } =
+        await Location.requestForegroundPermissionsAsync();
+
+      if (status !== 'granted') {
+        Alert.alert(
+          'Izin lokasi ditolak',
+          'Silakan izinkan akses lokasi untuk mengambil koordinat.'
+        );
+        return;
+      }
+
+      const location = await Location.getCurrentPositionAsync({
+        enableHighAccuracy: true,
+      });
+
+      const userLat = Number(location.coords.latitude);
+      const userLng = Number(location.coords.longitude);
+
+      const formatted =
+        `${userLat.toFixed(6)}, ${userLng.toFixed(6)}`;
+
+      validateCoordinates(formatted);
+
+      // Plain mode: accept coordinates without distance check
+      if (mode === 'plain') {
+        onPress?.(formatted);
+        return;
+      }
+
+      // Geofence mode: calculate distance from target
+      const distanceKm = haversineDistanceKm(
+        userLat,
+        userLng,
+        target.lat,
+        target.lng
+      );
+
+      // Accept if within allowed distance
+      if (distanceKm <= thresholdKm) {
+        onPress?.(formatted);
+        return;
+      }
+
+      // Outside allowed distance
+      const distanceMeters = Math.round(distanceKm * 1000);
+      const thresholdMeters = Math.round(thresholdKm * 1000);
+
+     Alert.alert(
+      'Lokasi terlalu jauh',
+      `Anda berada ${distanceMeters} meter dari rumah sakit. Silakan mendekat hingga berada dalam radius ${thresholdMeters} meter.`
+    );
+    } catch (err) {
+      console.error('getLocation error:', err);
+
+      Alert.alert(
+        'Gagal mengambil lokasi',
+        'Silakan coba lagi.'
+      );
     }
-
-    const loc = await Location.getCurrentPositionAsync({
-      enableHighAccuracy: true,
-    });
-
-    const lat = loc.coords.latitude.toFixed(6);
-    const lng = loc.coords.longitude.toFixed(6);
-    const formatted = `${lat}, ${lng}`;
-
-    validateCoordinates(formatted);
-    onPress?.(formatted);
-
-  } catch (err) {
-    console.error('getLocation error', err);
-    Alert.alert('Location error', 'Could not get location. Please try again.');
-  }
-};
-
-  // const getLocation = async () => {
-  //   try {
-  //     // Ensure valid target coordinate was provided
-  //     if (!target || typeof target.lat !== 'number' || typeof target.lng !== 'number') {
-  //       Alert.alert('Target coordinate missing', 'No target coordinate provided to check distance.');
-  //       return;
-  //     }
-
-  //     // Request permission
-  //     const { status } = await Location.requestForegroundPermissionsAsync();
-  //     if (status !== 'granted') {
-  //       Alert.alert('Permission denied', 'Permission to access location was denied');
-  //       return;
-  //     }
-
-  //     // Retrieve GPS location
-  //     const location = await Location.getCurrentPositionAsync({
-  //       enableHighAccuracy: true,
-  //     });
-
-  //     const userLat = Number(location.coords.latitude);
-  //     const userLng = Number(location.coords.longitude);
-
-  //     // Format coordinate string
-  //     const formatted = `${userLat.toFixed(6)}, ${userLng.toFixed(6)}`;
-
-  //     // Validate coordinate for UI purposes
-  //     validateCoordinates(formatted);
-
-  //     // Calculate distance to the target
-  //     const distanceKm = haversineDistanceKm(
-  //       userLat,
-  //       userLng,
-  //       target.lat,
-  //       target.lng
-  //     );
-
-  //     const thresholdKm = 10000; // required radius
-
-  //     if (distanceKm <= thresholdKm) {
-  //       // User is close enough → return coordinate
-  //       onPress && onPress(formatted);
-  //     } else {
-  //       // User is too far → show how far in meters
-  //       const distanceMeters = Math.round(distanceKm * 10000);
-  //       Alert.alert(
-  //         'Move closer',
-  //         `You are ${distanceMeters} meters away from the hospital. Please move closer (within ${thresholdKm * 10000} m).`
-  //       );
-  //     }
-  //   } catch (err) {
-  //     console.error('getLocation error', err);
-  //     Alert.alert('Location error', 'Could not get location. Please try again.');
-  //   }
-  // };
+  };
 
   return (
     <View style={styles.container}>
       {/* Label */}
-      <Text style={styles.label}>
-        Koordinat <Text style={styles.required}>*</Text>
-      </Text>
+     <View style={styles.sectionHeader}>
+        <View style={styles.accentBar} />
+        <Text style={styles.sectionTitle}>Koordinat <Text style={{ color: 'red' }}>*</Text></Text>
+      </View>
 
       <View style={styles.row}>
         {/* Coordinate Display Box */}
@@ -196,6 +194,27 @@ export default function CoordinateInput({ onPress, value, target }) {
 }
 
 const styles = StyleSheet.create({
+  sectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 16,
+    marginTop: 16
+  },
+
+  accentBar: {
+    width: 5,
+    height: 25,
+    borderRadius: 999,
+    backgroundColor: '#2563EB',
+    marginRight: 14,
+  },
+
+  sectionTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: '#0F2A6B',
+  },
+
   container: {
     marginBottom: 24,
     paddingRight: 10,

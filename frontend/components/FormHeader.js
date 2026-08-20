@@ -25,12 +25,13 @@
  *  - Curved lower-left corner for visual design consistency across screens.
  */
 
-import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, ImageBackground, Alert } from 'react-native';
 import { FontAwesome5 } from '@expo/vector-icons';
 import React from 'react';
 import { LinearGradient } from 'expo-linear-gradient';
+import FormHeaderBg from '../assets/formHeader.png';
 
-export default function FormHeader({ title, navigation }) {
+export default function FormHeader({ title, navigation, isEdit, formId, hasUnsavedChanges }) {
 
   /**
    * onBack()
@@ -38,19 +39,42 @@ export default function FormHeader({ title, navigation }) {
    * - If the navigation stack can go back → call goBack().
    * - Otherwise navigate to the "Menu" screen.
    */
-  const onBack = () => {
-    if (navigation && navigation.canGoBack && navigation.canGoBack()) {
+    const onBack = () => {
+    if (hasUnsavedChanges) {
+      Alert.alert(
+        'Discard changes?',
+        'You have unsaved changes.',
+        [
+          {
+            text: 'Keep Editing',
+            style: 'cancel',
+          },
+          {
+            text: 'Discard',
+            style: 'destructive',
+            onPress: goBack,
+          },
+        ]
+      );
+
+      return;
+    }
+
+    goBack();
+  };
+
+  const goBack = () => {
+    if (navigation?.canGoBack?.()) {
       navigation.goBack();
-    } else if (navigation && navigation.navigate) {
+    } else {
       navigation.navigate('Menu');
     }
   };
 
   return (
-    <LinearGradient
-      colors={['#60A5FA', '#3B82F6']}  // Smooth blue gradient
-      start={{ x: 0, y: 0 }}           // From top-left
-      end={{ x: 1, y: 1 }}             // To bottom-right
+    <ImageBackground
+      source={FormHeaderBg}
+      resizeMode='cover'
       style={styles.headerContainer}
     >
       <View style={styles.headerContent}>
@@ -63,13 +87,25 @@ export default function FormHeader({ title, navigation }) {
           accessibilityRole="button"
           accessibilityLabel="Go back"
         >
-          <FontAwesome5 name="arrow-left" size={20} color="#fff" />
+          <FontAwesome5 name="arrow-left" size={28} color="#fff" />
         </TouchableOpacity>
 
         {/* Header Title */}
-        <Text style={styles.headerTitle}>{title}</Text>
+        <View style={{flexDirection: 'column'}}>
+        
+          <View style={{flexDirection: 'row'}}>
+            {isEdit ? <Text style={styles.headerTitle}>Edit </Text> : null}
+            <Text style={styles.headerTitle}>{title}</Text>
+          </View>
+
+          {isEdit && formId && (
+            <Text style={styles.headerSubtitle}>
+              Form ID: {formId}
+            </Text>
+          )}
+        </View>
       </View>
-    </LinearGradient>
+    </ImageBackground>
   );
 }
 
@@ -110,7 +146,14 @@ const styles = StyleSheet.create({
 
   headerTitle: {
     color: 'white',
-    fontSize: 28,
+    fontSize: 22,
     fontWeight: '700',
+  },
+
+  headerSubtitle: {
+    color: 'white',
+    fontSize: 16,
+    fontWeight: '700',
+    marginTop: 3
   },
 });

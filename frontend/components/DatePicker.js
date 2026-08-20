@@ -45,6 +45,13 @@ export default function DatePicker({ onConfirm, value }) {
     onConfirm(selectedDate);
   };
 
+  const normalizedDate =
+  value instanceof Date
+    ? value
+    : value
+      ? new Date(`${value}T00:00:00`)
+      : new Date();
+
   return (
     <View style={styles.container}>
       {/* Button that opens the date picker modal */}
@@ -67,6 +74,8 @@ export default function DatePicker({ onConfirm, value }) {
         onCancel={hidePicker}
         buttonTextColorIOS="#3B82F6" // iOS button accent color
         accentColor="#3B82F6"        // Android accent color
+        date={normalizedDate}
+
       />
     </View>
   );

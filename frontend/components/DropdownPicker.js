@@ -32,7 +32,7 @@ import {
 } from 'react-native';
 import { FontAwesome5 } from '@expo/vector-icons';
 
-export default function DropdownPicker({ title, options = [], onSelect, value }) {
+export default function DropdownPicker({ title, options = [], onSelect, value, draftTitle, filterFlag }) {
   // Modal open/close state
   const [modalVisible, setModalVisible] = useState(false);
 
@@ -40,7 +40,15 @@ export default function DropdownPicker({ title, options = [], onSelect, value })
    * Find the selected option object based on the given value.
    * If value doesn't match any option, selected = null.
    */
-  const selected = options.find(o => o.value === value) || null;
+  const selected =
+    options.find(o => {
+      const v = String(value ?? '').trim().toLowerCase();
+
+      return (
+        o.value.toLowerCase() === v ||
+        o.label.toLowerCase() === v
+      );
+    }) || null;
 
   /**
    * Handle selecting an option from the modal.
@@ -55,9 +63,13 @@ export default function DropdownPicker({ title, options = [], onSelect, value })
   return (
     <View style={styles.container}>
       {/* ---- Dropdown Label ---- */}
-      <Text style={styles.label}>
-        {title} <Text style={styles.required}>*</Text>
-      </Text>
+       <View style={styles.sectionHeader}>
+          <View style={styles.accentBar} />
+          <Text style={styles.sectionTitle}>{title}  {draftTitle}<Text style={{ color: 'red' }}>*</Text></Text>
+      </View>
+
+      {filterFlag ? <Text style={[styles.filterHelper, {fontSize: 14, marginBottom: 15}]}> Untuk filter daftar rumah sakit </Text>: null}
+
 
       {/* ---- Dropdown Field (Press to open modal) ---- */}
       <TouchableOpacity
@@ -125,6 +137,27 @@ export default function DropdownPicker({ title, options = [], onSelect, value })
 // ----- Styles -----
 const styles = StyleSheet.create({
   container: { marginBottom: 20 },
+
+  sectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 6,
+    marginTop: 16
+  },
+
+accentBar: {
+  width: 5,
+  height: 25,
+  borderRadius: 999,
+  backgroundColor: '#2563EB',
+  marginRight: 14,
+},
+
+sectionTitle: {
+  fontSize: 16,
+  fontWeight: '700',
+  color: '#0F2A6B',
+},
 
   label: {
     fontSize: 16,
@@ -195,5 +228,12 @@ const styles = StyleSheet.create({
     color: 'white',
     fontWeight: '600',
     fontSize: 16,
+  },
+  filterHelper: {
+    fontSize: 12,
+    fontWeight: '500',
+    color: '#64748B',
+    marginTop: 4,
+    marginBottom: 10,
   },
 });

@@ -81,7 +81,6 @@ export const regions = [
  */
 export const nama_sales = [
   { label: "Sophia", value: "sophia" },
-  { label: "Tri", value: "tri" },
   { label: "Alan", value: "alan" },
   { label: "Surya", value: "surya" },
   { label: "Nur", value: "nur" },
@@ -93,11 +92,12 @@ export const nama_sales = [
   { label: "Dody", value: "dody" },
   { label: "Tanra", value: "tanra" },
   { label: "Ratna", value: "ratna" },
-  { label: "Jozpeh", value: "jozpeh" },
   { label: "Evie", value: "evie" },
   { label: "Nan", value: "nan" },
+  { label: "Meidian", value: "meidian" },
+  { label: "Indra", value: "indra" },
   { label: "Farhan", value: "farhan" },
-  { label: "Fadli", value: "fadli" },
+  { label: "Adrian", value: "adrian" },
   { label: "Axel", value: "axel" },
   { label: "Lainnya (Belum Terdaftar)", value: "lainnya" },
 ];
@@ -148,4 +148,22 @@ export const kuantitas_option = [
   { label: "13", value: "13" },
   { label: "14", value: "14" },
   { label: "15", value: "15" },
+  { label: "16", value: "16" },
+  { label: "17", value: "17" },
+  { label: "18", value: "18" },
+  { label: "19", value: "19" },
+  { label: "20", value: "20" },
+];
+
+export const foto_kegiatan_options = [
+  { label: "1", value: "1" },
+  { label: "2", value: "2" },
+];
+
+export const foto_daftar_options = [
+  { label: "1", value: "1" },
+  { label: "2", value: "2" },
+  { label: "3", value: "3" },
+  { label: "4", value: "4" },
+  { label: "5", value: "5" },
 ];

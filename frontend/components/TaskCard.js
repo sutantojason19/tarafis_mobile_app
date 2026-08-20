@@ -35,6 +35,9 @@ export default function TaskCard({
   onEdit = null, // optional callback (if null, no-op)
   formTypeColor = '#22C55E',
   date = '12-8-2025',
+  time = '',
+  userName = '',
+  editBtnTitle = ''
 }) {
   const navigation = useNavigation();
 
@@ -78,14 +81,22 @@ export default function TaskCard({
       {/* Top row: icon avatar + title/date */}
       <View style={styles.cardHeader}>
         <View style={[styles.iconWrapper, { backgroundColor: '#F3F4F6' }]}>
-          <FontAwesome5 name={iconName} size={22} color={formTypeColor} />
+          <FontAwesome5 name={iconName} size={26} color={formTypeColor} />
         </View>
 
         <View style={styles.titleContainer}>
           <Text style={styles.cardTitle} numberOfLines={1} ellipsizeMode="tail">
             {title}
           </Text>
-          <Text style={styles.cardDate}>{date}</Text>
+          
+          <View style={{ flexDirection: 'row', gap: 6 }}>
+            <Text style={styles.cardDate}>{date}</Text>
+            <Text style={styles.cardDate}>•</Text>
+            <Text style={styles.cardDate}>{time}</Text>
+            <Text style={styles.cardDate}>•</Text>
+             <Text style={styles.cardDate}>{userName}</Text>
+          </View>
+
         </View>
       </View>
 
@@ -98,7 +109,7 @@ export default function TaskCard({
           accessibilityLabel={`View or edit ${title}`}
         >
           <FontAwesome5 name="edit" size={16} color="#10B981" style={styles.iconSpacing} />
-          <Text style={styles.actionText}>View / Edit</Text>
+          {editBtnTitle ? <Text style={styles.actionText}>{editBtnTitle}</Text> : <Text style={styles.actionText}>View / Edit</Text>}
         </TouchableOpacity>
 
         <TouchableOpacity

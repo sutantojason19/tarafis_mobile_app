@@ -23,9 +23,20 @@
  *  - Ensure `API_URL` is defined in your environment for production builds.
  *  - axios is used for HTTP calls to benefit from cancellation and uniform error handling.
  */
-
-import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { View, StyleSheet, Keyboard, KeyboardAvoidingView, Platform, Text, ActivityIndicator, Button, TouchableOpacity } from 'react-native';
+import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import { 
+  View, 
+  StyleSheet, 
+  Keyboard, 
+  KeyboardAvoidingView, 
+  Platform, 
+  Text, 
+  ActivityIndicator, 
+  TouchableOpacity, 
+  TouchableWithoutFeedback, 
+  ImageBackground, 
+  Alert 
+} from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
 import FormHeader from '../../components/FormHeader';
 import InputBox from '../../components/InputBox';
@@ -38,8 +49,13 @@ import SearchBar from '../../components/SearchBar';
 import { nama_sales, regions, jabatan, status_kunjungan, jumlah_user } from "../../data/appData";
 import axios from 'axios';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-// import { API_URL } from '@env';
 import API_BASE from '../../config/api';
+import formBg from '../../assets/form_bg.png';
+import DraftInfoBox from '../../components/DraftInfoBox';
+
+
+ const apiHost = API_BASE;
+
 
 /**
  * HEADER_HEIGHT exported so other components/layout can align with the form header.
@@ -51,7 +67,7 @@ export const HEADER_HEIGHT = 180;
  * Props:
  *  - navigation: react-navigation object (used for navigation actions)
  */
-export default function Form1Screen({ navigation }) {
+export default function Form1Screen({ navigation, route }) {
   /* -------------------------
    * Local UI state
    * ------------------------- */
@@ -66,7 +82,8 @@ export default function Form1Screen({ navigation }) {
   const [dokumentasi, setDok] = useState('');           // image asset (CameraInput)
   const [coords, setCoords] = useState('');             // coordinate string (lat, lng)
   const [dropdownOpen, setDropdownOpen] = useState(false); // whether any dropdown/modal is open
-  const [other, setOther] = useState('');               // 'other' text for multiselect
+  // const [other, setOther] = useState('');               // 'other' text for multiselect
+  
   const [loading, setLoading] = useState(false);        // loading state for hospital lookup
   const [error, setError] = useState(null);             // error message for hospital lookup
   const [hospitals, setHospitals] = useState([]);       // retrieved hospital list (normalized)
@@ -74,8 +91,297 @@ export default function Form1Screen({ navigation }) {
   const [users, setUsers] = useState([
   { nama: '', jabatan: '' }
   ]);
+  
+  //state variables for loading and saving images, hospital list data
   const [saving, setSaving] = useState(false);        
-  const [isDraft, setDraft] = useState(false);         
+  const [isDraft, setDraft] = useState(false);   
+  const [resolvedImageUrls, setResolvedImageUrls] = useState({});
+  const [loadingImages, setLoadingImages] = useState(false);
+
+  // coords to check when visiting hospital
+  const [selectedHospital, setSelectedHospital] = useState(null);
+
+  const originalFormRef = useRef(null);
+  
+  
+  const isEdit = route?.params?.isEdit ?? false;
+  const formId = route?.params?.visitId;
+  // console.log(formId)
+  const visitData = route?.params?.visitData;
+
+const getSalesDetail = async () => {
+    if (!isEdit || !formId) return;
+
+    try {
+      const url = `${API_BASE}/api/visits/sales/${formId}`;
+      const token = await AsyncStorage.getItem('token');
+
+
+      const response = await axios.get(url, {
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      });
+
+      const mergedData = {
+        ...visitData,
+        ...response.data,
+      };
+
+      await populateForm(mergedData);
+
+    } catch (error) {
+      console.error(
+        'error getting sales detail:',
+        error?.response?.data || error.message
+      );
+    }
+  };
+
+  const resolveExistingImages = useCallback(
+    async obj => {
+      if (!Array.isArray(obj?.photos) || obj.photos.length === 0) {
+        setResolvedImageUrls({});
+        return [];
+      }
+
+      setLoadingImages(true);
+
+      try {
+        const nextImageUrls = {};
+        const resolvedPhotos = [];
+
+        for (const photo of obj.photos) {
+          if (!photo?.s3_key) continue;
+
+          const signedUrl = await getSignedImageUrl(photo.s3_key);
+
+          if (!signedUrl) continue;
+
+          nextImageUrls[photo.id] = signedUrl;
+
+          resolvedPhotos.push({
+            ...photo,
+
+            // CameraInput/upload functions expect `uri`.
+            uri: signedUrl,
+
+            // Marks this as an existing database photo.
+            isExisting: true,
+
+            // Ensures it is not treated as newly uploaded.
+            __new: false,
+          });
+        }
+
+        setResolvedImageUrls(nextImageUrls);
+
+        return resolvedPhotos;
+      } catch (err) {
+        console.error(
+          'resolveExistingImages failed:',
+          err?.message || err
+        );
+
+        setResolvedImageUrls({});
+        return [];
+      } finally {
+        setLoadingImages(false);
+      }
+    },
+    [getSignedImageUrl]
+  );
+
+  const getSignedImageUrl = useCallback(
+    async (key) => {
+      try {
+        const token = await AsyncStorage.getItem('token');
+
+        const response = await fetch(
+          `${API_BASE}/api/uploads/image?key=${encodeURIComponent(key)}`,
+          {
+            method: 'GET',
+            headers: {
+              Authorization: `Bearer ${token}`,
+            },
+          }
+        );
+
+        let json = null;
+        try {
+          json = await response.json();
+        } catch (e) {}
+
+        if (!response.ok) {
+          throw new Error(json?.message || `Failed to get signed image URL (${response.status})`);
+        }
+
+        return json?.imageUrl || null;
+      } catch (error) {
+        console.error('getSignedImageUrl error:', error?.message || error);
+        return null;
+      }
+    },
+    [API_BASE]
+  );
+
+  const formatCoords = (lat, lng) => {
+    if (lat == null || lng == null) return '';
+    return `${lat}, ${lng}`;
+  };
+
+ const populateForm = async data => {
+  const contacts =
+    typeof data.customer_contacts === 'string'
+      ? JSON.parse(data.customer_contacts)
+      : data.customer_contacts ?? [];
+
+  const cleanedContacts = contacts.filter(user => {
+    return (
+      user.nama?.trim() ||
+      user.jabatan?.trim() ||
+      user.tujuan?.length > 0 ||
+      user.tujuan_lainnya?.trim() ||
+      user.status?.trim()
+    );
+  });
+
+  const lokasiValue = data.location_name
+    ? { label: data.location_name }
+    : null;
+
+  const dokValue = await resolveExistingImages(data);
+  const documentationValue = dokValue[0] ?? null;
+
+  const coordsValue =
+    formatCoords(data.latitude, data.longitude) ?? '';
+
+  setUsers(cleanedContacts);
+  setNamaSales(data.sales_name ?? '');
+  setRegion(data.region ?? '');
+  setLokasi(lokasiValue);
+  setAlamat(data.location_address ?? '');
+  setNote(data.note ?? '');
+  setDok(documentationValue);
+  setCoords(coordsValue);
+
+  originalFormRef.current = buildComparableForm({
+    namaSales: data.sales_name ?? '',
+    region: data.region ?? '',
+    lokasi: lokasiValue,
+    alamat: data.location_address ?? '',
+    note: data.note ?? '',
+    users: cleanedContacts,
+    isDraft: data.is_draft,
+
+    // Use the local resolved value, not the state variable.
+    dok: documentationValue,
+
+    coords: coordsValue,
+  });
+};
+
+ const buildComparableForm = ({
+  namaSales,
+  region,
+  lokasi,
+  alamat,
+  note,
+  dok,
+  coords,
+  users,
+  isDraft,
+}) => {
+  const parsedCoords = parseCoords(coords);
+
+  const normalizedUsers = Array.isArray(users)
+    ? users.map(user => ({
+        nama: user?.nama?.trim() ?? '',
+        jabatan:
+          typeof user?.jabatan === 'object'
+            ? user.jabatan?.value ?? user.jabatan?.label ?? ''
+            : user?.jabatan ?? '',
+        tujuan: Array.isArray(user?.tujuan)
+          ? user.tujuan
+          : [],
+        tujuan_lainnya: user?.tujuan_lainnya?.trim() ?? '',
+        status:
+          typeof user?.status === 'object'
+            ? user.status?.value ?? user.status?.label ?? ''
+            : user?.status ?? '',
+      }))
+    : [];
+
+  return {
+    sales_name: namaSales?.trim() ?? '',
+    region: region ?? '',
+
+    location_name:
+      typeof lokasi === 'object'
+        ? lokasi?.label ?? ''
+        : lokasi ?? '',
+
+    location_address: alamat?.trim() ?? '',
+    note: note?.trim() ?? '',
+
+    customer_contacts: normalizedUsers,
+
+    documentation: dok
+      ? {
+          id: dok.id ?? null,
+          s3_key: dok.s3_key ?? null,
+          local_uri: dok.isExisting
+            ? null
+            : dok.uri ?? null,
+        }
+      : null,
+
+    latitude: parsedCoords?.lat ?? null,
+    longitude: parsedCoords?.lng ?? null,
+
+    is_draft: isDraft ? 1 : 0,
+  };
+};
+
+  const hasUnsavedChanges = useMemo(() => {
+    if (!isEdit || !originalFormRef.current) {
+      return false;
+    }
+
+    const currentForm = buildComparableForm({
+      namaSales,
+      region,
+      lokasi: lokasi?.label ?? '',
+      alamat,
+      note,
+      users,
+      dok: dokumentasi,
+      coords,
+      isDraft,
+    });
+
+    return (
+      JSON.stringify(currentForm) !==
+      JSON.stringify(originalFormRef.current)
+    );
+  }, [
+    isEdit,
+    isDraft,
+    namaSales,
+    region,
+    lokasi,
+    alamat,
+    note,
+    users,
+    dokumentasi,
+    coords,
+  ]);
+
+  useEffect(() => {
+    if (isEdit) {
+      getSalesDetail();
+    }
+  }, [isEdit, formId]);
 
   /* -------------------------
    * Caching and cancellation helpers
@@ -106,9 +412,20 @@ export default function Form1Screen({ navigation }) {
   }, [hospitals, region]);
 
   // callback used when user selects a hospital from SearchBar modal
-  const searchbarSelect = (hosp_name, addr) => {
-    setAlamat(addr);
-    setLokasi({ label: hosp_name.replace(/_/g, ' '), addr });
+  const searchbarSelect = (hospital) => {
+    setAlamat(hospital.street);
+
+    setLokasi({
+      label: hospital.name.replace(/_/g, ' '),
+      addr: hospital.street,
+    });
+
+    setSelectedHospital({
+      name: hospital.name,
+      street: hospital.street,
+      latitude: Number(hospital.latitude),
+      longitude: Number(hospital.longitude),
+    });
   };
 
   /* -------------------------
@@ -119,11 +436,12 @@ export default function Form1Screen({ navigation }) {
     'Kunjungan Rutin',
     'Follow Up Produk',
     'Check Stock',
-    'Entertain',
     'Trial',
     'Penanganan Complaint',
     'Join Visit',
-    'Nego Harga'
+    'Nego Harga',
+    'Demo',
+    'Lainnya'
   ];
 
   /* -------------------------
@@ -143,22 +461,26 @@ export default function Form1Screen({ navigation }) {
 
     setJumlahUser(count.toString());
 
-    setUsers(prev => {
+    setUsers((prev) => {
       const copy = [...prev];
 
       if (copy.length < count) {
-        // add empty users
         while (copy.length < count) {
-          copy.push({ nama: '', jabatan: '' });
+          copy.push({
+            nama: '',
+            jabatan: '',
+            tujuan: [],
+            tujuan_lainnya: '',
+            status: '',
+          });
         }
       } else {
-        // trim extra users
         copy.length = count;
       }
+
       return copy;
     });
   };
-
 
   /* -------------------------
    * onSelectRegion(selectReg)
@@ -191,7 +513,6 @@ export default function Form1Screen({ navigation }) {
 
       const url = `${demoURL}/api/visits/hospital/${encodeURIComponent(selectReg)}`;
       const token = await AsyncStorage.getItem('token');
-      // console.log(url)
 
       // axios GET with AbortController signal and a 10s timeout (optional)
       const resp = await axios.get(url, {
@@ -237,10 +558,10 @@ export default function Form1Screen({ navigation }) {
   const getSalesUrl = (baseUrl, visitId) => `${baseUrl}/api/visits/${visitId}/sales`;
 
   // Helper to check empty string 
-  const isNonEmptyString = (v) => typeof v === "string" && v.trim().length > 0;
+  function isNonEmptyString (v) {typeof v === "string" && v.trim().length > 0};
 
   //Parse lat and longitude
-  const parseCoords = (coordsStr) => {
+  function parseCoords (coordsStr) {
     if (!isNonEmptyString(coordsStr)) return null;
 
     // allow "lat,lng" or "lat, lng"
@@ -276,28 +597,40 @@ export default function Form1Screen({ navigation }) {
     return "image/jpeg";
   };
 
-  const uploadImageToS3 = async (image) => {
+  const uploadImageToS3 = async ({
+    image,
+    visitId,
+    formType,
+    photoType,
+  }) => {
     if (!image?.uri) return null;
 
     try {
       const baseUrl = API_BASE;
       const mimeType = getMimeType(image);
-      const fileName = image.fileName || image.uri.split("/").pop() || "photo.jpg";
-
-      // console.log("mimeType being sent:", mimeType);
-      // console.log("fileName being sent:", fileName);
-
-      const presignRes = await axios.post(`${baseUrl}/api/uploads/presign`, {
-        fileName,
-        contentType: mimeType,
-      });
-
-      const { uploadUrl, key } = presignRes.data;
+      const fileName =
+        image.fileName ||
+        image.name ||
+        image.uri.split("/").pop() ||
+        "photo.jpg";
 
       const fileResponse = await fetch(image.uri);
       const blob = await fileResponse.blob();
 
-      await fetch(uploadUrl, {
+      const fileSize = image.fileSize ?? image.size ?? blob.size;
+
+      const presignRes = await axios.post(`${baseUrl}/api/uploads/presign`, {
+        fileName,
+        contentType: mimeType,
+        fileSize,
+        visitId,
+        formType,
+        photoType,
+      });
+
+      const { uploadUrl, key } = presignRes.data;
+
+      const uploadRes = await fetch(uploadUrl, {
         method: "PUT",
         headers: {
           "Content-Type": mimeType,
@@ -305,12 +638,412 @@ export default function Form1Screen({ navigation }) {
         body: blob,
       });
 
-      return key;
+      if (!uploadRes.ok) {
+        throw new Error(`S3 upload failed with status ${uploadRes.status}`);
+      }
+
+      return {
+        key,
+        mimeType,
+        fileSize,
+        originalName: fileName,
+      };
     } catch (err) {
       console.error("Image upload failed:", err?.response?.data || err.message || err);
       throw new Error("Image upload failed");
     }
   };
+
+  const VISIT_FIELD_MAP = {
+     note: 'note',
+     is_draft: 'is_draft',
+  };
+
+  const DETAIL_FIELD_MAP = {
+    sales_name: 'sales_name',
+    region: 'region',
+    customer_contacts: 'customer_contacts',
+    location_name: 'location_name',
+    location_address: 'location_address',
+  };
+
+const valuesAreEqual = (first, second) => {
+  if (
+    first !== null &&
+    second !== null &&
+    (typeof first === 'object' ||
+      typeof second === 'object')
+  ) {
+    return JSON.stringify(first) === JSON.stringify(second);
+  }
+
+  return first === second;
+};
+
+const getMappedUpdates = ({
+  current,
+  original,
+  fieldMap,
+}) => {
+  const updates = {};
+
+  for (const [stateKey, apiKey] of Object.entries(fieldMap)) {
+    const currentValue = current[stateKey];
+    const originalValue = original[stateKey];
+
+
+    if (!valuesAreEqual(currentValue, originalValue)) {
+      updates[apiKey] = currentValue;
+
+      console.log(
+        '✓ Added update:',
+        apiKey,
+        JSON.stringify(currentValue)
+      );
+    } else {
+      console.log('✗ No change');
+    }
+  }
+
+  return updates;
+};
+
+const toPhotoArray = value => {
+  if (Array.isArray(value)) {
+    return value.filter(Boolean);
+  }
+
+  return value ? [value] : [];
+};
+
+const buildPhotoSyncPayload = ({
+  originalPhotos,
+  currentPhotos,
+  visitId,
+  formType,
+  defaultPhotoType,
+}) => {
+  const oldPhotos = toPhotoArray(originalPhotos);
+  const newPhotosState = toPhotoArray(currentPhotos);
+
+  const oldPhotoIds = new Set(
+    oldPhotos
+      .map(photo => photo?.id)
+      .filter(id => id !== null && id !== undefined)
+  );
+
+  const currentExistingPhotoIds = new Set(
+    newPhotosState
+      .filter(photo => !photo?.__new)
+      .map(photo => photo?.id)
+      .filter(id => id !== null && id !== undefined)
+  );
+
+  const delete_photo_ids = [...oldPhotoIds].filter(
+    id => !currentExistingPhotoIds.has(id)
+  );
+
+  const new_photos = newPhotosState
+    .filter(photo => photo?.__new && photo?.s3_key)
+    .map(photo => ({
+      visit_id: Number(visitId),
+      form_type: formType,
+      photo_type:
+        photo.photo_type ?? defaultPhotoType,
+      s3_key: photo.s3_key,
+      original_name:
+        photo.original_name ??
+        photo.originalName ??
+        photo.fileName ??
+        photo.name,
+      mime_type:
+        photo.mime_type ??
+        photo.mimeType ??
+        photo.type,
+      file_size:
+        photo.file_size ??
+        photo.fileSize ??
+        photo.size,
+    }))
+    .filter(photo => photo.s3_key && photo.photo_type);
+
+  return {
+    delete_photo_ids,
+    new_photos,
+  };
+};
+
+const patchJson = async (url, body, token) => {
+ 
+  const resp = await fetch(url, {
+    method: 'PATCH',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(body),
+  });
+
+  let json = null;
+
+  try {
+    json = await resp.json();
+  } catch (error) {
+    console.error('FAILED TO PARSE PATCH RESPONSE:', error);
+    throw error;
+  }
+
+  if (!resp.ok) {
+    console.error('PATCH FAILED:', {
+      status: resp.status,
+      response: json,
+    });
+
+    throw new Error(
+      json?.message || `Request failed (${resp.status})`
+    );
+  }
+
+  return json;
+};
+
+const updateForm = async ({ isDraft }) => {
+
+  try {
+    if (!isEdit) {
+      Alert.alert('Info', 'This form is read only.');
+      return;
+    }
+
+    if (!formId) {
+      Alert.alert('Error', 'Missing visit id.');
+      return;
+    }
+
+    if (!originalFormRef.current) {
+      Alert.alert(
+        'Error',
+        'Original form data is unavailable.'
+      );
+      return;
+    }
+
+    setSaving(true);
+
+    const token = await AsyncStorage.getItem('token');
+
+    if (!token) {
+      throw new Error(
+        'Authentication token is missing.'
+      );
+    }
+
+    const currentForm = buildComparableForm({
+      namaSales,
+      region,
+      lokasi,
+      alamat,
+      users,
+      note,
+      dok: dokumentasi,
+      coords,
+    });
+
+    const originalForm = originalFormRef.current;
+
+
+    /*
+     * Build updates using frontend state keys mapped
+     * to backend database/API keys.
+     */
+    const visitUpdates = getMappedUpdates({
+      current: currentForm,
+      original: originalForm,
+      fieldMap: VISIT_FIELD_MAP,
+    });
+
+    const detailUpdates = getMappedUpdates({
+      current: currentForm,
+      original: originalForm,
+      fieldMap: DETAIL_FIELD_MAP,
+    });
+    
+    // Coordinates are nested, so handle them separately.
+
+    if (
+      !valuesAreEqual(
+        currentForm.coords?.latitude,
+        originalForm.coords?.latitude
+      )
+    ) {
+      visitUpdates.latitude =
+        currentForm.coords?.latitude ?? null;
+    }
+
+    if (
+      !valuesAreEqual(
+        currentForm.coords?.longitude,
+        originalForm.coords?.longitude
+      )
+    ) {
+      visitUpdates.longitude =
+        currentForm.coords?.longitude ?? null;
+    }
+
+    /*
+     * Always send draft status to the sales detail endpoint.
+     *
+     * Convert it to 1/0 if the backend stores is_draft
+     * as a numeric database value.
+     */
+    detailUpdates.is_draft = isDraft ? 1 : 0;
+    visitUpdates.is_draft = isDraft ? 1 : 0;
+
+
+    // Upload newly selected documentation first.
+    const currentDocumentation = dokumentasi;
+
+    // check if image is newly uploaded, new images have uri but no id and s3_key    
+    const isNewDocumentation =
+      Boolean(currentDocumentation?.uri) &&
+      !currentDocumentation?.id &&
+      !currentDocumentation?.s3_key;
+
+    let uploadedDocumentation = currentDocumentation;
+
+    try {
+      if (isNewDocumentation) {
+        const uploadResult = await uploadImageToS3({
+          image: currentDocumentation,
+          visitId: formId,
+          formType: 'sales',
+          photoType: 'visit_documentation',
+        });
+
+        if (!uploadResult) {
+          throw new Error('Image upload returned no result.');
+        }
+
+        uploadedDocumentation = {
+          ...currentDocumentation,
+          id: null,
+          __new: true,
+          isExisting: false,
+          photo_type: 'visit_documentation',
+          s3_key: uploadResult.key,
+          original_name: uploadResult.originalName,
+          mime_type: uploadResult.mimeType,
+          file_size: uploadResult.fileSize,
+        };
+      }
+    } catch (uploadErr) {
+      console.error(
+        'FAILED AT uploadNewDocumentationImages:',
+        uploadErr
+      );
+
+      Alert.alert(
+        'Upload failed',
+        uploadErr?.message ?? String(uploadErr)
+      );
+
+      return;
+    }
+
+    // Update fields belonging to the visits table.
+    if (Object.keys(visitUpdates).length > 0) {
+      await patchJson(
+        `${apiHost}/api/visits/${encodeURIComponent(
+          formId
+        )}/visit`,
+        visitUpdates,
+        token
+      );
+    }
+
+    /*
+     * This will always run because is_draft is always
+     * included in detailUpdates.
+     */
+    await patchJson(
+      `${apiHost}/api/visits/${encodeURIComponent(
+        formId
+      )}/sales`,
+      detailUpdates,
+      token
+    );
+
+    // Determine which photos were added or removed.
+    const rawPhotoPayload = buildPhotoSyncPayload({
+      originalPhotos: originalForm.documentation,
+      currentPhotos: uploadedDocumentation,
+      formId,
+      formType: 'sales',
+      defaultPhotoType: 'visit_documentation',
+    });
+
+    const hasPhotoChanges =
+      rawPhotoPayload.delete_photo_ids.length > 0 ||
+      rawPhotoPayload.new_photos.length > 0;
+
+    if (hasPhotoChanges) {
+      const userId =
+        await AsyncStorage.getItem('user_id');
+
+      if (!userId) {
+        throw new Error('Missing user id.');
+      }
+      
+      await patchJson(
+        `${apiHost}/api/visits/${encodeURIComponent(
+          formId
+        )}/photos`,
+        {
+          ...rawPhotoPayload,
+          user_id: userId,
+          form_type: 'sales',
+        },
+        token
+      );
+    }
+    
+    // Store uploaded image objects in the form state.
+    setDok(uploadedDocumentation);
+
+    /*
+     * Rebuild the saved snapshot so unsaved-change
+     * detection becomes false.
+     */
+    const savedForm = buildComparableForm({
+      ...currentForm,
+      dok: uploadedDocumentation,
+    });
+
+    originalFormRef.current = savedForm;
+
+    await getSalesDetail()
+
+    Alert.alert(
+      'Success',
+      isDraft
+        ? 'Draft updated successfully.'
+        : 'Form updated successfully.'
+    );
+  } catch (err) {
+    console.error('Save failed:', err);
+    console.error('Stack:', err?.stack);
+
+    Alert.alert(
+      'Save failed',
+      err?.message ?? String(err)
+    );
+  } finally {
+    setSaving(false);
+  }
+};
+
+  const onSubmitUpdate = () => updateForm({ isDraft: false });
+  const onSaveUpdate = () => updateForm({ isDraft: true });
 
   /* -------------------------
     * submitForm()
@@ -342,19 +1075,13 @@ export default function Form1Screen({ navigation }) {
         return fail('Tolong isi nama sales');
       }
 
-      if (!lokasi || !lokasi.trim()) {
-        return fail('Tolong isi nama lokasi');
-      }
-
       // --- Normalize
       const nameToSend = norm(namaSales);
       const regionToSend = norm(region);
       const lokasiToSend = norm(lokasi);
       const alamatToSend = norm(alamat);
       const coordsToSend = norm(coords);
-      const tujuanToSend = norm(selected);
       const noteToSend = norm(note);
-      const statusToSend = norm(status);
 
       if (!isDraft) {
         const missing = [];
@@ -364,10 +1091,9 @@ export default function Form1Screen({ navigation }) {
         if (!isNonEmptyString(lokasiToSend)) missing.push("Lokasi");
         if (!isNonEmptyString(alamatToSend)) missing.push("Alamat");
         if (!isNonEmptyString(coordsToSend)) missing.push("Koordinat");
-        if (!isNonEmptyString(tujuanToSend)) missing.push("Tujuan Kunjungan");
         if (!isNonEmptyString(noteToSend)) missing.push("Note Kunjungan");
         if (!users || users.length === 0) missing.push("Nama & Jabatan User");
-        if (!isNonEmptyString(statusToSend)) missing.push("Status Kunjungan");
+
 
         if (missing.length) {
           alert(`Please complete required fields:\n${missing.map((m) => `• ${m}`).join("\n")}`);
@@ -377,9 +1103,12 @@ export default function Form1Screen({ navigation }) {
 
       let parsed = { lat: null, lng: null };
 
-      if (!isDraft) {
-        parsed = parseCoords(coordsToSend);
-        if (!parsed) {
+      if (coordsToSend) {
+        const maybeParsed = parseCoords(coordsToSend);
+
+        if (maybeParsed) {
+          parsed = maybeParsed;
+        } else if (!isDraft) {
           return fail('Koordinat invalid. Format: "-6.214620, 106.845130"');
         }
       }
@@ -390,14 +1119,6 @@ export default function Form1Screen({ navigation }) {
       };
 
       const draftToSend = isDraft ? 1 : 0;
-
-      let dokumentasiKey = null;
-
-      if (dokumentasi && dokumentasi.uri) {
-        dokumentasiKey = await uploadImageToS3(dokumentasi);
-      }
-
-      console.log('frontend isDraft:',draftToSend)
 
       const visitPayload = {
         user_id: userId,
@@ -423,22 +1144,42 @@ export default function Form1Screen({ navigation }) {
         return fail("Visit created but no ID returned.");
       }
 
+      let visitDocPhotos = [];
+
+      if (dokumentasi?.uri) {
+        const uploadedPhoto = await uploadImageToS3({
+          image: dokumentasi,
+          visitId,
+          formType: "sales",
+          photoType: "visit_documentation",
+        });
+
+        if (uploadedPhoto) {
+          visitDocPhotos = [uploadedPhoto];
+        }
+      }
+
       const salesPayload = {
         visit_form_type: "healthcare",
         region: regionToSend,
         location_name: lokasiToSend,
         location_address: alamatToSend,
-        visit_purpose: tujuanToSend,
-        visit_status: statusToSend,
+        //delete later
+        visit_purpose: null,
+        visit_status: null,
+        visit_documentation: null,
+
         sales_name: nameToSend,
         customer_contacts: users,
-        visit_documentation: dokumentasiKey,
         is_draft: draftToSend,
-        sales_category: 'healthcare'
+        sales_category: 'healthcare',
+        //image field
+        visitDocPhotos,
       };
 
+      console.log(visitId)
+
       await axios.post(getSalesUrl(baseUrl, visitId), salesPayload, axiosCfg);
-      console.log('is_draft value: ', draftToSend)
 
       alert(isDraft ? "Draft saved!" : "Submitted successfully!");
       navigation.goBack();
@@ -458,7 +1199,7 @@ export default function Form1Screen({ navigation }) {
 
       alert(`Submit failed: ${msg}`);
       }
-    };
+  };
 
   const onSubmit = () => submitForm({ isDraft: false });
   const onSave = () => submitForm({ isDraft: true });
@@ -471,23 +1212,24 @@ export default function Form1Screen({ navigation }) {
   return (
     <View style={[styles.container, { overflow: 'visible' }]}>
       {/* Top form header */}
-      <FormHeader title="Sales Visit Customer" navigation={navigation} />
+      <FormHeader title="Sales Visit Customer" navigation={navigation} isEdit={isEdit} formId={formId}  hasUnsavedChanges={hasUnsavedChanges} />
+      <ImageBackground source={formBg} style={{ flex: 1 }} resizeMode="cover">
 
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <TouchableWithoutFeedback onPress={Keyboard.dismiss} accessible={false}>
         <KeyboardAwareScrollView
           style={[styles.formContent, { marginTop: HEADER_HEIGHT + 20 }]}
-          contentContainerStyle={{ paddingBottom: 120, paddingLeft: 20 }}
+          contentContainerStyle={{ paddingBottom: 70, paddingLeft: 20 }}
           enableAutomaticScroll={false}
           enableOnAndroid={true}
           keyboardOpeningTime={0}
           extraScrollHeight={0}
-          keyboardShouldPersistTaps="always"
+          keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
           nestedScrollEnabled
+          enableResetScrollToCoords={false}
         >
-          <Text style={styles.draftHint}>
-            Isi field bertanda “(draft)” untuk menyimpan draft
-          </Text>
+          <DraftInfoBox></DraftInfoBox>
           
           {/* Form fields (composed from small, reusable components) */}
           <DropdownPicker value={namaSales} title="Nama Sales (draft)" options={nama_sales} onSelect={setNamaSales} />
@@ -508,7 +1250,20 @@ export default function Form1Screen({ navigation }) {
           <SearchBar value={lokasi} title="Nama Lokasi (draft)" onDropdownOpenChange={setDropdownOpen} onPress={searchbarSelect} hospitalData={hospitals} />
 
           {/* Location capture (GPS) */}
-          <CoordinateInput value={coords} onPress={setCoords} />
+          <CoordinateInput
+            value={coords}
+            onPress={setCoords}
+            mode='geofence'
+            target={
+              selectedHospital
+                ? {
+                    lat: selectedHospital.latitude,
+                    lng: selectedHospital.longitude,
+                  }
+                : null
+            }
+            thresholdKm={1}
+          />
 
           {/* Address and user/contact information */}
           <InputBox value={alamat} title="Alamat Lokasi" onChangeText={setAlamat} />
@@ -526,22 +1281,65 @@ export default function Form1Screen({ navigation }) {
                 value={user.nama}
                 title={`Nama User ${index + 1}`}
                 onChangeText={(text) => {
-                  setUsers(prev => {
+                  setUsers((prev) => {
                     const copy = [...prev];
                     copy[index] = { ...copy[index], nama: text };
                     return copy;
                   });
                 }}
               />
-
+              
               <DropdownPicker
-                value={user.jabatan}
+                value={user.jabatan?.value ?? user.jabatan}
                 title={`Jabatan User ${index + 1}`}
                 options={jabatan}
                 onSelect={(value) => {
-                  setUsers(prev => {
+                  setUsers((prev) => {
                     const copy = [...prev];
-                    copy[index] = { ...copy[index], jabatan: value };
+                    copy[index] = {
+                      ...copy[index],
+                      jabatan: value,
+                    };
+                    return copy;
+                  });
+                }}
+              />
+
+              <MultiSelectCheckbox
+                title="Tujuan Kunjungan"
+                options={options}
+                selected={user.tujuan || []}
+                onChange={(value) => {
+                  setUsers((prev) => {
+                    const copy = [...prev];
+                    copy[index] = {
+                      ...copy[index],
+                      tujuan: value,
+                      tujuan_lainnya: value.includes("Lainnya")
+                        ? copy[index].tujuan_lainnya || ""
+                        : "",
+                    };
+                    return copy;
+                  });
+                }}
+                otherValue={user.tujuan_lainnya || ""}
+                onOtherChange={(text) => {
+                  setUsers((prev) => {
+                    const copy = [...prev];
+                    copy[index] = { ...copy[index], tujuan_lainnya: text };
+                    return copy;
+                  });
+                }}
+              />
+
+              <DropdownPicker
+               value={user.status?.value ?? user.status}
+                title="Status Kunjungan"
+                options={status_kunjungan}
+                onSelect={(value) => {
+                  setUsers((prev) => {
+                    const copy = [...prev];
+                    copy[index] = { ...copy[index], status: value };
                     return copy;
                   });
                 }}
@@ -549,29 +1347,24 @@ export default function Form1Screen({ navigation }) {
             </View>
           ))}
 
-
-          {/* Purpose multi-select */}
-          <MultiSelectCheckbox value={selected} title="Tujuan Kunjungan" options={options} selected={selected} onChange={setSelected} otherValue={other} onOtherChange={setOther} />
-
-          {/* Visit status */}
-          <DropdownPicker value={status} title="Status Kunjungan" options={status_kunjungan} onSelect={setStatus} />
-
           {/* Documentation image */}
           <CameraInput image={dokumentasi} title="Dokumentasi kunjungan 0/1" onImageSelected={setDok} />
 
           {/* Notes */}
-          <InputBox value={note} title="Note Kunjungan (Hasil/Update Kunjungan)" onChangeText={setNote} />
+          <InputBox value={note} multiline={true} numberOfLines={5} title="Note Kunjungan (Hasil/Update Kunjungan)" onChangeText={setNote} />
 
           <Text>Mohon dicek kembali sebelum menyelesaikan task !!</Text>
         </KeyboardAwareScrollView>
+        </TouchableWithoutFeedback>
       </KeyboardAvoidingView>
+
 
       {/* Footer submit: only visible when keyboard and dropdown are closed */}
       {!keyboardVisible && !dropdownOpen && (
-        <View style={{ paddingBottom: 20, flexDirection:'row', alignItems:'center' }}>
-          <Footer mode="footer" title="Submit" onPress={onSubmit} />
+        <View style={{ paddingBottom: 60, flexDirection:'row', alignItems:'center',  backgroundColor: 'transparent',}}>
+          <Footer mode="footer" title="Submit" onPress={isEdit ? onSubmitUpdate : onSubmit} />
           <TouchableOpacity
-            onPress={onSave}
+            onPress={isEdit ? onSaveUpdate : onSave}
             style={styles.saveBtn}
             disabled={saving}
           >
@@ -582,6 +1375,7 @@ export default function Form1Screen({ navigation }) {
           </TouchableOpacity>
         </View>
       )}
+      </ImageBackground>
     </View>
   );
 }
@@ -591,7 +1385,7 @@ export default function Form1Screen({ navigation }) {
  * ------------------------- */
 const styles = StyleSheet.create({
   container: {flex: 1, backgroundColor: '#F9FAFB' },
-  formContent: {flex: 1},
+  formContent: {flex: 1, paddingHorizontal: 0},
   spinner: {
     paddingHorizontal: 10,
     paddingVertical: 6,

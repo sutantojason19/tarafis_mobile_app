@@ -61,17 +61,32 @@ const SearchBar = ({ title = 'Search', onPress, value = null, hospitalData = [] 
   const handleSelect = (item) => {
     setModalVisible(false);
     setQuery('');
+
     if (typeof onPress === 'function') {
-      onPress(item.name, item.street);
+      onPress(item);
+    }
+  };
+
+  const handleCreateNew = () => {
+    const newName = query.trim();
+
+    if (!newName) return;
+
+    setModalVisible(false);
+    setQuery('');
+
+    if (typeof onPress === 'function') {
+      onPress(newName, '');
     }
   };
 
   return (
     <View style={styles.container}>
       {/* Label with required marker */}
-      <Text style={styles.label}>
-        {title} <Text style={{ color: 'red' }}>*</Text>
-      </Text>
+      <View style={styles.sectionHeader}>
+          <View style={styles.accentBar} />
+          <Text style={styles.sectionTitle}>{title} <Text style={{ color: 'red' }}>*</Text></Text>
+      </View>
 
       {/* Tappable control which opens the modal */}
       <TouchableOpacity style={styles.dropdownWrapper} onPress={() => setModalVisible(true)}>
@@ -129,9 +144,21 @@ const SearchBar = ({ title = 'Search', onPress, value = null, hospitalData = [] 
               </TouchableOpacity>
             )}
             ListEmptyComponent={
-              <View style={{ padding: 16 }}>
-                <Text style={{ color: '#666' }}>No hospitals found.</Text>
-              </View>
+              query.trim() ? (
+                <TouchableOpacity
+                  style={styles.createNewContainer}
+                  onPress={handleCreateNew}
+                >
+                  <Ionicons name="add-circle-outline" size={22} color="#3B82F6" />
+                  <Text style={styles.createNewText}>
+                    Use "{query.trim()}" as new hospital
+                  </Text>
+                </TouchableOpacity>
+              ) : (
+                <View style={{ padding: 16 }}>
+                  <Text style={{ color: '#666' }}>No hospitals found.</Text>
+                </View>
+              )
             }
           />
         </KeyboardAvoidingView>
@@ -144,6 +171,40 @@ const SearchBar = ({ title = 'Search', onPress, value = null, hospitalData = [] 
  * Styles
  * ------------------------- */
 const styles = StyleSheet.create({
+  sectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 16,
+    marginTop: 16,
+  },
+
+accentBar: {
+  width: 5,
+  height: 25,
+  borderRadius: 999,
+  backgroundColor: '#2563EB',
+  marginRight: 14,
+},
+
+sectionTitle: {
+  fontSize: 16,
+  fontWeight: '700',
+  color: '#0F2A6B',
+},
+  createNewContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 14,
+    paddingHorizontal: 14,
+    borderRadius: 12,
+    backgroundColor: '#EFF6FF',
+  },
+ createNewText: {
+    marginLeft: 10,
+    fontSize: 15,
+    fontWeight: '600',
+    color: '#3B82F6',
+  },
   container: {
     marginTop: 10,
     marginBottom: 10,

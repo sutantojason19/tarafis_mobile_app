@@ -57,7 +57,7 @@ const MultiSelectCheckbox = ({
   return (
     <View style={styles.container}>
       {/* Section Title */}
-      <Text style={styles.title}>{title}</Text>
+      <Text style={styles.title}>{title}:</Text>
 
       {/* Render checkbox list */}
       {options.map((option) => (
@@ -81,17 +81,19 @@ const MultiSelectCheckbox = ({
       ))}
 
       {/* Custom "Other" field */}
-      <View style={styles.otherContainer}>
-        <Text style={styles.otherLabel}>Lainnya:</Text>
+       {selected?.includes("Lainnya") && (
+        <View>
+          <Text>Lainnya:</Text>
 
-        <TextInput
-          value={otherValue}
-          onChangeText={onOtherChange}
-          placeholder="Tulis opsi lainnya..."
-          placeholderTextColor="#9CA3AF"
-          style={styles.otherInput}
-        />
-      </View>
+          <TextInput
+            value={otherValue}
+            onChangeText={onOtherChange}
+            placeholder="Tulis opsi lainnya..."
+            placeholderTextColor="#9CA3AF"
+            style={styles.otherInput}
+          />
+        </View>
+      )}
     </View>
   );
 };
@@ -115,7 +117,7 @@ const styles = StyleSheet.create({
   title: {
     fontSize: 18,
     fontWeight: "600",
-    marginBottom: 10,
+    marginBottom: 15,
     color: "#3B82F6",
   },
   optionRow: {

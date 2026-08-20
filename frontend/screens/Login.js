@@ -1,32 +1,3 @@
-/**
- * Login.js
- * --------
- * This screen handles user authentication for the Tarafis mobile application.
- *
- * Features:
- * • Collects email and password input.
- * • Sends a POST request to the backend `/api/users/login` endpoint.
- * • Stores the JWT token and user_id in AsyncStorage upon successful login.
- * • Redirects the user to the main application (`MainApp → Menu`) using `navigation.replace`
- *   so users cannot navigate back to the login screen after signing in.
- *
- * Backend Interaction:
- * • API base URL is taken from the environment variable `API_URL`.
- * • Includes a fallback IP address to support local LAN debugging.
- * • Validates backend response content-type to avoid JSON parsing errors.
- *
- * UX Features:
- * • Gradient-styled login header matching app branding.
- * • Bottom card-like UI containing input fields and button.
- * • `KeyboardAvoidingView` ensures fields stay visible when typing.
- *
- * Security Notes:
- * • Passwords are not stored locally.
- * • Only the JWT token and user ID are persisted.
- *
- * Navigation:
- * • After logging in, user is redirected via `navigation.replace()` for cleaner navigation stack.
- */
 import React, { useState } from 'react';
 import {
   View,
@@ -34,35 +5,36 @@ import {
   TextInput,
   TouchableOpacity,
   StyleSheet,
-  KeyboardAvoidingView,
-  Platform,
+  ImageBackground,
+  TouchableWithoutFeedback,
+  Keyboard,
+  Image
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
+import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import API_BASE from '../config/api';
 
+import LoginBg from '../assets/final_login_bg.png';
+import LoginIcon from '../assets/login_icon_trans.png'
+
+import { Ionicons } from '@expo/vector-icons';
+
 export default function Login({ navigation }) {
-  // Form state for login credentials
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [keyboardVisible, setKeyboardVisible] = useState(false);
+  const [showPassword, setShowPass] = useState(false);
 
-  /**
-   * Attempts to authenticate with the backend API.
-   * On success:
-   *  - Stores token + user_id in AsyncStorage
-   *  - Navigates user into the main application via `navigation.replace`
-   */
- const onLogin = async () => {
+  const dismissKeyboard = () => {
+    Keyboard.dismiss();
+    setKeyboardVisible(false);
+  };
+
+  const onLogin = async () => {
     try {
-      const base = (API_BASE || '').replace(/\/+$/g, '');
-      // console.log(API_BASE)
-      // const baseWithFallback = 'http://192.168.1.93:3000';
-      
-      const baseWithFallback = API_BASE;
-      const url = `${baseWithFallback}/api/auth/login`;
-
-      // console.log("FETCH URL =", url);
+      const url = `${API_BASE}/api/auth/login`;
 
       const response = await fetch(url, {
         method: 'POST',
@@ -71,6 +43,7 @@ export default function Login({ navigation }) {
       });
 
       const contentType = response.headers.get('content-type') || '';
+
       if (!contentType.includes('application/json')) {
         const text = await response.text().catch(() => '');
         alert('Server error: invalid response' + (text ? `\n\n${text}` : ''));
@@ -82,7 +55,6 @@ export default function Login({ navigation }) {
       if (response.ok) {
         alert('Welcome ' + (data.user?.name ?? ''));
 
-        // Store only strings
         await AsyncStorage.multiSet([
           ['token', data.token ?? ''],
           ['user_id', String(data.user?.id ?? '')],
@@ -98,173 +70,234 @@ export default function Login({ navigation }) {
     } catch (err) {
       alert(
         'A network or server error occurred.' +
-        (err?.message ? `\n\nDetails: ${err.message}` : '')
+          (err?.message ? `\n\nDetails: ${err.message}` : '')
       );
     }
   };
 
   return (
-    <KeyboardAvoidingView
-      style={{ flex: 1 }}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-    >
-      <View style={styles.container}>
+    <ImageBackground
+        source={LoginBg}
+        style={styles.container}
+        resizeMode="cover"
+      >
+      <KeyboardAwareScrollView
+        contentContainerStyle={styles.scrollContent}
+        enableOnAndroid={true}
+        keyboardShouldPersistTaps="handled"
+        extraScrollHeight={-10}
+        extraHeight={0}
+        showsVerticalScrollIndicator={false}
+        bounces={false}
+        style={{marginTop: 30}}
+      >
+      <Image
+        source={LoginIcon}
+        style={styles.logo}
+        resizeMode="contain"
+      />
+      <TouchableWithoutFeedback onPress={dismissKeyboard}>
+          <View
+            style={[
+              styles.content,
+              keyboardVisible && styles.contentKeyboardOpen,
+            ]}
+          >
+            <Text style={styles.welcomeText}>Selamat Datang!</Text>
 
-        {/* Top gradient header section */}
-        <LinearGradient
-          colors={['#60A5FA', '#3B82F6']}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 1 }}
-          style={styles.topSection}
-        >
-          <Text style={styles.headerText}>Welcome</Text>
-          <Text style={styles.subHeaderText}>Sign in!</Text>
-        </LinearGradient>
+            <Text style={styles.subWelcomeText}>
+              Masuk untuk melanjutkan dokumentasi kunjungan
+            </Text>
 
-        {/* Bottom white card section containing inputs */}
-        <View style={styles.bottomSection}>
-          <View style={styles.form}>
+            <View style={styles.formCard}>
+              <Text style={styles.label}>Email</Text>
+             
+            <View style={styles.inputContainer}>
+              <Ionicons
+                  name="person-outline"
+                  size={22}
+                  color="#0A2E7A"
+              />
+              <TextInput
+                style={styles.input}
+                placeholder="youremail@gmail.com"
+                placeholderTextColor="#9CA3AF"
+                value={email}
+                onChangeText={setEmail}
+                keyboardType="email-address"
+                autoCapitalize="none"
+                returnKeyType="next"
+                onFocus={() => setKeyboardVisible(true)}
+                onBlur={() => setKeyboardVisible(false)}
+              />
+            </View> 
 
-            {/* Email input */}
-            <Text style={styles.label}>Gmail</Text>
-            <TextInput
-              style={styles.input}
-              placeholder="youremail@gmail.com"
-              placeholderTextColor="#9CA3AF"
-              value={email}
-              onChangeText={setEmail}
-              keyboardType="email-address"
-            />
+              <Text style={[styles.label, { marginTop: 22, }]}>Password</Text>
+              
+             <View style={styles.inputContainer}>
+                <Ionicons
+                  name="lock-closed-outline"
+                  size={22}
+                  color="#0A2E7A"
+                />
 
-            {/* Password input */}
-            <Text style={[styles.label, { marginTop: 20 }]}>Password</Text>
-            <TextInput
-              style={styles.input}
-              placeholder="Enter your password"
-              placeholderTextColor="#9CA3AF"
-              secureTextEntry
-              value={password}
-              onChangeText={setPassword}
-            />
+                <TextInput
+                  style={styles.input}
+                  placeholder="Masukkan password "
+                  placeholderTextColor="#9CA3AF"
+                  secureTextEntry={!showPassword}
+                  value={password}
+                  onChangeText={setPassword}
+                  returnKeyType="done"
+                  onFocus={() => setKeyboardVisible(true)}
+                  onBlur={() => setKeyboardVisible(false)}
+                  onSubmitEditing={dismissKeyboard}
+                />
 
-            {/* Info / help link */}
-            <TouchableOpacity style={{ alignSelf: 'flex-end', marginTop: 10 }}>
-              <Text style={styles.forgotText}>Forgot password? Contact IT support</Text>
-            </TouchableOpacity>
+                <TouchableOpacity onPress={() => setShowPass(!showPassword)}>
+                  <Ionicons
+                    name={showPassword ? "eye-off-outline" : "eye-outline"}
+                    size={22}
+                    color="#0A2E7A"
+                  />
+                </TouchableOpacity>
+              </View>
 
-            {/* Login button */}
-            <TouchableOpacity style={{ marginTop: 30 }} onPress={onLogin}>
-              <LinearGradient
-                colors={['#60A5FA', '#3B82F6']}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 0 }}
-                style={styles.button}
-              >
-                <Text style={styles.buttonText}>SIGN IN</Text>
-              </LinearGradient>
-            </TouchableOpacity>
-
-            {/* IT support message */}
-            <View style={styles.signupContainer}>
-              <Text style={styles.signupText}>Don’t have an account? </Text>
-              <TouchableOpacity>
-                <Text style={styles.signupLink}>Contact IT support</Text>
+              <TouchableOpacity style={styles.buttonWrapper} onPress={onLogin}>
+                <LinearGradient
+                  colors={['#0A2E7A', '#063B8C']}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 0 }}
+                  style={styles.button}
+                >
+                  <Text style={styles.buttonText}>Masuk</Text>
+                </LinearGradient>
               </TouchableOpacity>
             </View>
           </View>
-        </View>
-
-      </View>
-    </KeyboardAvoidingView>
+        
+      </TouchableWithoutFeedback>
+      </KeyboardAwareScrollView>
+    </ImageBackground>
   );
 }
-
-/* -------------------- Styles -------------------- */
 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#fff',
   },
 
-  // Header gradient
-  topSection: {
-    flex: 0.35,
-    justifyContent: 'center',
-    paddingHorizontal: 30,
-    paddingTop: 60,
+  content: {
+    flex: 1,
+    alignItems: 'center',
+    paddingHorizontal: 38,
+    paddingTop: 260,
   },
 
-  headerText: {
-    color: 'white',
-    fontSize: 36,
-    fontWeight: '700',
-  },
-
-  subHeaderText: {
-    color: 'white',
+  welcomeText: {
     fontSize: 28,
-    fontWeight: '600',
-    marginTop: 5,
+    fontWeight: '700',
+    color: '#0A2E7A',
+    textAlign: 'center',
+    marginBottom: 6,
+    flexShrink: 0,
   },
 
-  // White rounded panel section
-  bottomSection: {
-    flex: 0.65,
-    backgroundColor: 'white',
-    borderTopLeftRadius: 40,
-    borderTopRightRadius: 40,
-    marginTop: -30, // overlay effect on gradient
-    paddingHorizontal: 30,
-    paddingTop: 40,
-    shadowColor: '#000',
-    shadowOpacity: 0.1,
-    shadowRadius: 10,
-    elevation: 5,
+  subWelcomeText: {
+    fontSize: 14,
+    color: '#64748B',
+    textAlign: 'center',
+    marginBottom: 24,
+    lineHeight: 20,
+    flexShrink: 0,
+  },
+
+  formCard: {
+    width: '100%',
+    minHeight: 265,
+    flexShrink: 0,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 26,
+    paddingHorizontal: 24,
+    paddingVertical: 24,
+    borderWidth: 1,
+    borderColor: '#DCE8F5',
+
+    shadowColor: '#0A2E7A',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.12,
+    shadowRadius: 20,
+    elevation: 8,
   },
 
   label: {
-    color: '#1E40AF',
+    color: '#0A2E7A"',
+    fontSize: 14,
     fontWeight: '600',
     marginBottom: 8,
+    flexShrink: 0,
+  },
+
+  scrollContent: {
+    flexGrow: 1,
   },
 
   input: {
-    borderBottomWidth: 1,
-    borderBottomColor: '#CBD5E1',
-    paddingVertical: 8,
-    color: '#1E293B',
+    height: 52,
+    flexShrink: 0,
+    borderWidth: 1,
+    borderColor: '#D6E4F0',
+    borderRadius: 13,
+    paddingHorizontal: 16,
+    fontSize: 15,
+    color: '#0F172A',
+    backgroundColor: '#FFFFFF',
   },
 
-  forgotText: {
-    color: '#3B82F6',
-    fontWeight: '500',
+  buttonWrapper: {
+    marginTop: 26,
+    flexShrink: 0,
   },
 
   button: {
-    paddingVertical: 15,
-    borderRadius: 30,
+    height: 54,
+    borderRadius: 14,
     alignItems: 'center',
+    justifyContent: 'center',
   },
 
   buttonText: {
-    color: 'white',
+    color: '#FFFFFF',
+    fontSize: 17,
     fontWeight: '700',
-    fontSize: 16,
   },
 
-  signupContainer: {
+  logo: {
+    position: 'absolute',
+    top: 30,
+    alignSelf: 'center',
+    width: 230,
+    height: 300,
+    zIndex: 10,
+  },
+    inputContainer: {
     flexDirection: 'row',
-    justifyContent: 'center',
-    marginTop: 25,
+    alignItems: 'center',
+
+    height: 56,
+    borderWidth: 1,
+    borderColor: '#E5E7EB',
+    borderRadius: 14,
+
+    paddingHorizontal: 16,
+    backgroundColor: '#FFFFFF',
   },
 
-  signupText: {
-    color: '#6B7280',
-  },
+  input: {
+    flex: 1,
+    fontSize: 16,
+    color: '#111827',
 
-  signupLink: {
-    color: '#3B82F6',
-    fontWeight: '600',
+    marginHorizontal: 12,
   },
 });

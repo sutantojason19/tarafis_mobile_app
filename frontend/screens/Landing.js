@@ -16,41 +16,37 @@
  */
 
 import React from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Image } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, Image, ImageBackground } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import LandingLogo from '../assets/Logo_tagline_Tarafis.png';
 import { useNavigation } from '@react-navigation/native';
+import LandingBg from '../assets/home-bg-tarafis-mobile.png'
 
 export default function Landing() {
   const navigation = useNavigation(); // Access navigation inside a functional component
 
   return (
-    <LinearGradient
-      colors={['#3B82F6', '#93C5FD', '#FFFFFF']}  // blue → lighter blue → white fade
-      start={{ x: 0.5, y: 0 }}
-      end={{ x: 0.5, y: 1 }}
+    <ImageBackground
       style={styles.container}
+      source={LandingBg}
+      resizeMode='cover'
     >
 
       {/* Centered logo + title */}
       <View style={styles.centerContent}>
-        <View style={styles.imgContainer}>
-          {/* App branding logo */}
-          <Image style={styles.img} source={LandingLogo} />
-        </View>
-
         {/* Welcome text */}
-        <Text style={styles.title}>Welcome Back!</Text>
+        <Text style={styles.title}>Selamat Datang!</Text>
+        {/* Primary action button (bottom) */}
+        <TouchableOpacity
+          style={styles.button}
+          onPress={() => navigation.replace('Login')} // Replace so user cannot go back to landing
+        >
+          <Text style={styles.buttonText}>Sign In</Text>
+        </TouchableOpacity>
       </View>
 
-      {/* Primary action button (bottom) */}
-      <TouchableOpacity
-        style={styles.button}
-        onPress={() => navigation.replace('Login')} // Replace so user cannot go back to landing
-      >
-        <Text style={styles.buttonText}>Sign In</Text>
-      </TouchableOpacity>
-    </LinearGradient>
+      
+    </ImageBackground>
   );
 }
 
@@ -61,48 +57,31 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingVertical: 40,
   },
-
   centerContent: {
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
     padding: 30, // adds spacing around the logo + text group
+    paddingBottom: 130
   },
-
   title: {
     fontSize: 26,
     fontWeight: 'bold',
-    color: 'black',
+    color: '#0A2E7A',
     textAlign: 'center',
-    marginTop: 30, // space between logo and title
+    marginTop: 10, // space between logo and title
   },
-
   /* Bottom sign-in button */
   button: {
     backgroundColor: '#3B82F6',
     paddingVertical: 14,
     paddingHorizontal: 60,
     borderRadius: 25,
-    marginBottom: 80, // lifted up from bottom
+    marginTop: 40,
   },
-
   buttonText: {
     color: 'white',
     fontSize: 16,
     fontWeight: '600',
-  },
-
-  /* Logo image styling with shadow for elevation */
-  img: {
-    height: 350,
-    width: 350,
-    borderRadius: 40,
-    backgroundColor: '#fff',           // required for Android shadow
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 12 },
-    shadowOpacity: 0.35,
-    shadowRadius: 16,
-    elevation: 12,                      // Android shadow
-    marginBottom: 20,
   },
 });

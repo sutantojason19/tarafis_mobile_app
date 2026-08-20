@@ -7,7 +7,6 @@
  * - customer_contacts shown as editable rows (nama + jabatan)
  * - save button only shown if canEdit === true
  */
-
 import React, { useEffect, useMemo, useState, useCallback } from 'react';
 import {
   View,
@@ -17,17 +16,47 @@ import {
   ActivityIndicator,
   StyleSheet,
   Alert,
-  Platform,
+  Platform, Image,
+  ImageBackground
 } from 'react-native';
+import {DetailIcon, InfoTable} from './DetailSectionCard';
+import DetailSectionCard from './DetailSectionCard';
 import { LinearGradient } from 'expo-linear-gradient';
+import { Ionicons } from '@expo/vector-icons';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import CameraInput from './CameraInput';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import * as Print from 'expo-print';
-import * as Sharing from 'expo-sharing';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import API_BASE from '../config/api';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
+import * as XLSX from "xlsx";
+import * as FileSystem from 'expo-file-system/legacy';
+import * as Sharing from "expo-sharing";
+import { set } from 'date-fns';
+import DetailHeader from '../assets/detail_header.png'
+// import CardInfoBg from '../assets/card_info_bg.png'
+import TopPattern from '../assets/topPattern.png';
+import BottomWave from '../assets/bottomWave2.png';
+
+import imageUrl1 from '../assets/card_info_bg.png';
+
+const photoGroups = [
+  {
+    title: 'Product Photos',
+    photos: [
+      { id: 1, uri: imageUrl1 },
+      { id: 2, uri: imageUrl1 },
+    ],
+  },
+  {
+    title: 'Location Photos',
+    photos: [
+      { id: 3, uri: imageUrl1 },
+      { id: 4, uri: imageUrl1 },
+      { id: 5, uri: imageUrl1 },
+    ],
+  },
+];
 
 /* ------------------------------------------------------------------
  * Constants
@@ -149,6 +178,8 @@ export default function CardInfo(props) {
   const [resolvedImageUrls, setResolvedImageUrls] = useState({});
   const [loadingImages, setLoadingImages] = useState(false);
   const [customerContacts, setCustomerContacts] = useState([{ ...EMPTY_CONTACT }]);
+  const [loadingPhotoIds, setLoadingPhotoIds] = useState({});
+  const [photoExportLinks, setphotoExportLinks] = useState([]);
 
   /**
    * Safe fallback for onSave.
@@ -202,19 +233,19 @@ export default function CardInfo(props) {
    * Returns true if the value looks like an S3 key stored in DB,
    * rather than a full image URL.
    */
-  const isLikelyS3Key = useCallback((value) => {
-    if (!value || typeof value !== 'string') return false;
-    if (value.startsWith('http://') || value.startsWith('https://')) return false;
-    return true;
-  }, []);
+  // const isLikelyS3Key = useCallback((value) => {
+  //   if (!value || typeof value !== 'string') return false;
+  //   if (value.startsWith('http://') || value.startsWith('https://')) return false;
+  //   return true;
+  // }, []);
 
   /**
    * Returns the image field list for the given visit type.
    * Example: sales -> ['visit_documentation']
    */
-  const getImageFieldsForType = useCallback((visitType) => {
-    return IMAGE_FIELDS_BY_TYPE[visitType] || [];
-  }, []);
+  // const getImageFieldsForType = useCallback((visitType) => {
+  //   return IMAGE_FIELDS_BY_TYPE[visitType] || [];
+  // }, []);
 
   /**
    * Requests a signed image URL from backend for an S3 object key.
@@ -253,6 +284,7 @@ export default function CardInfo(props) {
     [apiHost]
   );
 
+  
   /**
    * Resolves all existing image fields for the current record.
    *
@@ -263,13 +295,7 @@ export default function CardInfo(props) {
    */
   const resolveExistingImages = useCallback(
     async (obj) => {
-      if (!obj?.visit_type) {
-        setResolvedImageUrls({});
-        return;
-      }
-
-      const imageFields = getImageFieldsForType(obj.visit_type);
-      if (!imageFields.length) {
+      if (!Array.isArray(obj?.photos) || obj.photos.length === 0) {
         setResolvedImageUrls({});
         return;
       }
@@ -279,26 +305,13 @@ export default function CardInfo(props) {
       try {
         const nextImageUrls = {};
 
-        for (const field of imageFields) {
-          const value = obj[field];
+        for (const photo of obj.photos) {
+          if (!photo?.s3_key) continue;
 
-          if (!value) continue;
+          const signedUrl = await getSignedImageUrl(photo.s3_key);
 
-          if (typeof value === 'object' && value.__new && value.uri) {
-            nextImageUrls[field] = value.uri;
-            continue;
-          }
-
-          if (typeof value === 'string' && !isLikelyS3Key(value)) {
-            nextImageUrls[field] = value;
-            continue;
-          }
-
-          if (typeof value === 'string' && isLikelyS3Key(value)) {
-            const signedUrl = await getSignedImageUrl(value);
-            if (signedUrl) {
-              nextImageUrls[field] = signedUrl;
-            }
+          if (signedUrl) {
+            nextImageUrls[photo.id] = signedUrl;
           }
         }
 
@@ -310,8 +323,8 @@ export default function CardInfo(props) {
         setLoadingImages(false);
       }
     },
-    [getImageFieldsForType, getSignedImageUrl, isLikelyS3Key]
-  );
+  [getSignedImageUrl]
+);
 
   /**
    * Whenever the active local record changes, refresh image previews.
@@ -376,6 +389,14 @@ export default function CardInfo(props) {
   const HIDDEN_FIELDS = new Set([
     'deleted_at',
     'form_type',
+    'device_before_service_photo',
+    'corrective_proof',
+    'capa_action_image',
+    'selfie_photo',
+    'attendance_document_photo',
+    'visit_documentation',
+    'visit_purpose',
+    'visit_status',
   ]);
 
   /**
@@ -413,7 +434,7 @@ export default function CardInfo(props) {
    * Fields that should be skipped if their value is null or blank.
    */
   const SKIP_IF_NULL = useMemo(
-    () => new Set(['nama_user', 'jabatan_user', 'users_json', 'status_kunjungan']),
+    () => new Set(['nama_user', 'jabatan_user', 'users_json', 'status_kunjungan', 'sales_category' ]),
     []
   );
 
@@ -452,12 +473,219 @@ export default function CardInfo(props) {
   };
 
   /**
-   * Visit types where latitude/longitude should not be shown.
+   * Visit types where latitude/longitude are null should not be shown.
    */
   const HIDE_LAT_LNG_VISIT_TYPES = new Set([
     'technician_activity',
     'technician_service',
+    'sales_category'
   ]);
+
+  const formatLabel = (text) => {
+    if (text == null) return '-';
+
+    return text
+      .replace(/_/g, ' ')
+      .replace(/\b\w/g, char => char.toUpperCase());
+  };
+
+  const renderDetailSections = () => {
+    if (!local) return null;
+
+    if (local.visit_type === 'technician_service') {
+      return (
+        <>
+          <DetailSectionCard
+            title="BASIC INFORMATION"
+            icon={<DetailIcon name="information-circle-outline" />}
+            type="info"
+            data={[
+              { label: 'Form Type', value: getFormTitle(local.visit_type) },
+              { label: 'Visit Date', value: formatAnyDate(local.visited_at) },
+              { label: 'Note', value: local.note },
+              { label: 'Pickup Date', value: formatAnyDate(local.pickup_date) },
+            ]}
+          />
+
+          <DetailSectionCard
+            title="LOCATION DETAILS"
+            icon={<DetailIcon name="location-outline" />}
+            type="info"
+            data={[
+              { label: 'Hospital Name', value: local.healthcare_facility_name},
+              { label: 'Customer Contact', value: local.customer_contact  },
+              { label: 'Customer Name', value: local.customer_name },
+            ]}
+          />
+
+           <DetailSectionCard
+            title="SERVICE DETAILS"
+            icon={<DetailIcon name="construct-outline" />}
+            type="info"
+            data={[
+              { label: 'Issue', value: local.issue_description },
+              { label: 'Root Cause', value: local.root_cause },
+              { label: 'Corrective Action', value: local.corrective_action },
+              { label: 'CAPA Action', value: local.capa_action },
+              { label: 'Resolution Estimate', value: local.resolution_estimate },
+            ]}
+          />
+
+          <DetailSectionCard
+            title="PRODUCTS & SERIAL NUMBERS"
+            icon={<DetailIcon name="cube-outline" />}
+            type="info"
+            data={[
+              { label: 'Product', value: local.product_name },
+              { label: 'Brand', value: local.brand_name },
+              { label: 'Product Type', value: local.product_type },
+              { label: 'Quantity', value: local.unit_quantity },
+              {
+                label: 'Serial Numbers',
+                value: local.serial_numbers
+                  ? local.serial_numbers.split(',').map(s => s.trim())
+                  : [],
+              }
+            ]}
+          />
+
+           <DetailSectionCard
+            title="PHOTOS"
+            icon={<DetailIcon name="images-outline" />}
+            type="photos"
+            data={buildDetailPhotoGroups()}
+          />
+        </>
+      );
+    } else if (local.visit_type === 'technician_activity') {
+        
+          return (
+            <>
+              <DetailSectionCard
+                title="BASIC INFORMATION"
+                icon={<DetailIcon name="information-circle-outline" />}
+                type="info"
+                data={[
+                  { label: 'Form Type', value: getFormTitle(local.visit_type) },
+                  { label: 'Visit Date', value: formatAnyDate(local.visited_at) },
+                  { label: 'Note', value: local.note },
+                ]}
+              />
+
+              <DetailSectionCard
+                title="TEAM DETAILS"
+                icon={<DetailIcon name="people-outline" />}
+                type="info"
+                data={[
+                  { label: 'Technician Name', value: local.technician_name},
+                  { label: 'Additional Technicians', value: local.additional_technicians},
+                ]}
+              />
+
+              <DetailSectionCard
+                title="LOCATION DETAILS"
+                icon={<DetailIcon name="location-outline" />}
+                type="info"
+                data={[
+                  { label: 'Hospital Name', value: local.location_name},
+                  { label: 'Customer Contact', value: local.location_address  },
+                ]}
+              />
+
+               <DetailSectionCard
+                title="ACTIVITY DETAILS"
+                icon={<DetailIcon name="construct-outline" />}
+                type="info"
+                data={[
+                  { label: 'Activity Purpose', value: local.activity_purpose},
+                  { label: 'Activity Notes', value: local.activity_notes},
+                  { label: 'Official Report Number', value: local.official_report_number},
+                ]}
+              />
+
+              <DetailSectionCard
+                title="PRODUCTS & SERIAL NUMBERS"
+                icon={<DetailIcon name="cube-outline" />}
+                type="info"
+                data={[
+                  { label: 'Product', value: local.product_name },
+                  { label: 'Brand', value: local.brand_name },
+                  { label: 'Product Type', value: local.product_type },
+                  { label: 'Quantity', value: local.unit_quantity },
+                  {
+                    label: 'Serial Numbers',
+                    value: local.serial_numbers
+                      ? local.serial_numbers.split(',').map(s => s.trim())
+                      : [],
+                  }
+                ]}
+              />
+
+              <DetailSectionCard
+                title="PHOTOS"
+                icon={<DetailIcon name="images-outline" />}
+                type="photos"
+                data={buildDetailPhotoGroups()}
+              />
+            </>
+          );
+
+        } else {
+
+        return(
+          <>
+            <DetailSectionCard
+              title="BASIC INFORMATION"
+              icon={<DetailIcon name="information-circle-outline" />}
+              type="info"
+              data={[
+                { label: 'Form Type', value: getFormTitle(local.visit_type) },
+                { label: 'Visit Date', value: formatAnyDate(local.visited_at) },
+                { label: 'Sales Category', value: formatLabel(local.sales_category)},
+                { label: 'Note', value: local.note },
+              ]}
+            />
+
+            <DetailSectionCard
+                title="LOCATION DETAILS"
+                icon={<DetailIcon name="location-outline" />}
+                type="info"
+                data={[
+                  { label: 'Region', value: formatLabel(local.region)},
+                  { label: 'Hospital Name', value: local.location_name},
+                  { label: 'Customer Contact', value: local.location_address  },
+                  { label: 'Latitude', value: local.latitude },
+                  { label: 'Longitude', value: local.longitude },
+                ]}
+              />
+
+               <DetailSectionCard
+                title="SALES DETAILS"
+                icon={<DetailIcon name="business-outline" />}
+                type="info"
+                data={[
+                  { label: 'Sales Name', value: formatLabel(local.sales_name)},
+                ]}
+              />
+
+              {local.sales_category === 'non_healthcare' ? null : (
+                <DetailSectionCard
+                  title="CUSTOMER CONTACTS"
+                  icon={<DetailIcon name="people-outline" />}
+                  type="contacts"
+                  data={local.customer_contacts || []}
+                />
+              )}
+
+              <DetailSectionCard
+                title="PHOTOS"
+                icon={<DetailIcon name="images-outline" />}
+                type="photos"
+                data={buildDetailPhotoGroups()}
+              />
+          </>)
+    }
+  }
 
   /**
    * Builds the final ordered list of fields to render on screen.
@@ -465,6 +693,8 @@ export default function CardInfo(props) {
    */
   const safeKeys = useMemo(() => {
     if (!local) return [];
+
+    // console.log(local.visit_type)
 
     const priority = [
       'nama_lokasi',
@@ -497,19 +727,45 @@ export default function CardInfo(props) {
         return false;
       }
 
-      if (isReadOnlyKey(k)) return true;
-
       if (SKIP_IF_NULL.has(k)) {
         const v = local[k];
         if (v === null || typeof v === 'undefined') return false;
         if (typeof v === 'string' && v.trim() === '') return false;
       }
 
+      if (isReadOnlyKey(k)) return true;
+
       return true;
     });
 
     return filtered;
   }, [local, isReadOnlyKey, isHiddenKey, SKIP_IF_NULL]);
+
+  const getMimeType = (image) => {
+    if (image?.mimeType) return image.mimeType;
+    if (image?.type && image.type.includes("/")) return image.type;
+
+    const name = (image?.fileName || image?.uri || "").toLowerCase();
+
+    if (name.endsWith(".jpg") || name.endsWith(".jpeg")) return "image/jpeg";
+    if (name.endsWith(".png")) return "image/png";
+    if (name.endsWith(".webp")) return "image/webp";
+    if (name.endsWith(".heic")) return "image/heic";
+    if (name.endsWith(".heif")) return "image/heif";
+
+    return "image/jpeg";
+  };
+
+  const getPhotoTypeFromFieldName = (fieldName) => {
+    const map = {
+      visitDocPhotos: 'visit_documentation',
+      attendancePhotos: 'attendance',
+      serialNumberPhotos: 'serial_number',
+      activityPhotos: 'activity',
+    };
+
+    return map[fieldName] || fieldName;
+  };
 
   /**
    * Uploads newly selected images to S3 through a backend presign flow.
@@ -520,82 +776,120 @@ export default function CardInfo(props) {
    * 3. Upload blob directly to S3
    * 4. Replace local image object with stored S3 key
    */
-  const uploadNewImages = useCallback(
-    async (obj) => {
-      const updated = { ...obj };
+   const uploadNewImages = useCallback(
+      async (obj) => {
+        const updated = { ...obj };
 
-      const imageKeys = Object.keys(updated).filter(
-        (k) =>
-          (isImageKey(k) || isKnownImageField(k)) &&
-          updated[k] &&
-          typeof updated[k] === 'object' &&
-          updated[k].__new
-      );
+        const imageKeys = Object.keys(updated).filter((k) => {
+          const value = updated[k];
 
-      if (imageKeys.length === 0) return updated;
+          if (!(isImageKey(k) || isKnownImageField(k))) return false;
+          if (!value) return false;
 
-      const uploads = imageKeys.map(async (k) => {
-        const file = updated[k];
-        const token = await AsyncStorage.getItem('token');
+          const images = Array.isArray(value) ? value : [value];
 
-        const presignResp = await fetch(`${apiHost}/api/uploads/presign`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            ...(token ? { Authorization: `Bearer ${token}` } : {}),
-          },
-          body: JSON.stringify({
-            fileName: file.fileName || `upload_${Date.now()}.jpg`,
-            contentType: file.type || 'image/jpeg',
-            folder: 'uploads',
-          }),
+          return images.some((img) => img?.__new && img?.uri);
         });
 
-        let presignJson = null;
-        try {
-          presignJson = await presignResp.json();
-        } catch (e) {}
+        if (imageKeys.length === 0) return updated;
 
-        if (!presignResp.ok) {
-          throw new Error(
-            presignJson?.message || `Failed to create presigned upload (${presignResp.status})`
-          );
-        }
+      const uploadSingleImage = async (image, fieldName) => {
+            const token = await AsyncStorage.getItem('token');
 
-        const uploadUrl = presignJson?.uploadUrl;
-        const uploadedKey = presignJson?.key;
+            const mimeType = getMimeType(image);
 
-        if (!uploadUrl || !uploadedKey) {
-          throw new Error('Presign response missing uploadUrl or key');
-        }
+            const fileName =
+              image.fileName ||
+              image.name ||
+              image.uri?.split('/').pop() ||
+              `upload_${Date.now()}.jpg`;
 
-        const localFileResp = await fetch(file.uri);
-        const blob = await localFileResp.blob();
+            const localFileResp = await fetch(image.uri);
+            const blob = await localFileResp.blob();
 
-        const s3UploadResp = await fetch(uploadUrl, {
-          method: 'PUT',
-          headers: {
-            'Content-Type': file.type || 'image/jpeg',
-          },
-          body: blob,
-        });
+            const fileSize = image.fileSize ?? image.size ?? blob.size;
 
-        if (!s3UploadResp.ok) {
-          throw new Error(`S3 upload failed (${s3UploadResp.status})`);
-        }
+            const photoType = image.photo_type || getPhotoTypeFromFieldName(fieldName);
 
-        return { key: k, filename: uploadedKey };
-      });
+            const visitId = obj.id || obj.visit_id;
+            const visitType = obj.visit_type;
 
-      const results = await Promise.all(uploads);
-      results.forEach((r) => {
-        updated[r.key] = r.filename;
-      });
+            const presignResp = await fetch(`${apiHost}/api/uploads/presign`, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                ...(token ? { Authorization: `Bearer ${token}` } : {}),
+              },
+              body: JSON.stringify({
+                fileName,
+                contentType: mimeType,
+                fileSize,
+                visitId,
+                formType: visitType,
+                photoType,
+              }),
+            });
 
-      return updated;
-    },
-    [apiHost, isImageKey, isKnownImageField]
-  );
+            const presignJson = await presignResp.json();
+
+            if (!presignResp.ok) {
+              throw new Error(
+                presignJson?.message ||
+                  `Failed to create presigned upload (${presignResp.status})`
+              );
+            }
+
+            const uploadUrl = presignJson.uploadUrl;
+            const uploadedKey = presignJson.key;
+
+            if (!uploadUrl || !uploadedKey) {
+              throw new Error('Presign response missing uploadUrl or key');
+            }
+
+            const s3UploadResp = await fetch(uploadUrl, {
+              method: 'PUT',
+              headers: {
+                'Content-Type': mimeType,
+              },
+              body: blob,
+            });
+
+            if (!s3UploadResp.ok) {
+              throw new Error(`S3 upload failed (${s3UploadResp.status})`);
+            }
+
+            return {
+              visit_id: Number(visitId),
+              form_type: visitType,
+              photo_type: photoType,
+              s3_key: uploadedKey,
+              original_name: fileName,
+              mime_type: mimeType,
+              file_size: fileSize,
+            };
+          };
+
+        await Promise.all(
+          imageKeys.map(async (fieldName) => {
+            const value = updated[fieldName];
+            const images = Array.isArray(value) ? value : [value];
+
+            const uploadedImages = await Promise.all(
+              images.map(async (img) => {
+                if (img?.__new && img?.uri) {
+                  return uploadSingleImage(img, fieldName);
+                }
+                return img;
+              })
+            );
+            updated[fieldName] = uploadedImages;
+          })
+        );
+
+        return updated;
+      },
+      [apiHost, isImageKey, isKnownImageField]
+    );
 
   /* -------------------------
    * Customer contacts handlers
@@ -771,70 +1065,277 @@ export default function CardInfo(props) {
     );
   };
 
-  /**
-   * Renders an image field using CameraInput.
-   * Allows:
-   * - picking a new image
-   * - previewing current image
-   * - removing image (if editable)
-   */
-  const renderImageField = (key) => {
-    const val = local[key];
-    const isNew = val && typeof val === 'object' && val.__new;
-    const uri = isNew ? val.uri : resolvedImageUrls[key] || null;
+  const allowedPhotoTypes = [
+    'activity',
+    'attendance',
+    'serial_number',
+    'before_service',
+    'capa_action_image',
+    'corrective_proof',
+    'visit_documentation',
+  ];
+
+  const PHOTO_TYPES_BY_FORM = {
+  sales: ['visit_documentation'],
+
+  technician_activity: [
+    'activity',
+    'attendance',
+    'serial_number',
+  ],
+
+  technician_service: [
+    'before_service',
+    'capa_action_image',
+    'corrective_proof',
+  ],
+};
+
+const PHOTO_GROUPS = {
+  before_service: 'Before Service Photos',
+  capa_action_image: 'CAPA Action Photos',
+  corrective_proof: 'Corrective Proof Photos',
+  visit_documentation: 'Visit Documentation Photos',
+  activity: 'Activity Photos',
+  attendance: 'Attendance Photos',
+  serial_number: 'Serial Number Photos',
+};
+
+const buildDetailPhotoGroups = () => {
+  const groupedPhotos = groupPhotosByType(local.photos || []);
+  const allowedTypes = getAllowedPhotoTypesForForm(local);
+
+  return allowedTypes
+    .map(type => ({
+      title: PHOTO_GROUPS[type] || titleCase(type),
+      photos: (groupedPhotos[type] || []).map(photo => ({
+        id: photo.id,
+        uri: resolvedImageUrls[photo.id],
+      })),
+    }))
+    .filter(group => group.photos.length > 0);
+};
+
+const getAllowedPhotoTypesForForm = (obj) => {
+  const formType =
+    obj?.visit_type ||
+    obj?.form_type ||
+    obj?.photos?.[0]?.form_type;
+
+  return PHOTO_TYPES_BY_FORM[formType] || [];
+};
+
+const groupPhotosByType = (photos = []) => {
+  return photos.reduce((acc, photo) => {
+    const type = photo.photo_type || 'unknown';
+
+    if (!acc[type]) acc[type] = [];
+    acc[type].push(photo);
+
+    return acc;
+  }, {});
+};
+
+
+const getPhotoLimit = (photoType) => {
+  const allLimits = {
+    ...PHOTO_LIMITS,
+    ...PHOTO_LIMITS_SERVICE,
+    ...PHOTO_LIMITS_SALES,
+  };
+
+  return allLimits[photoType] ?? 1;
+};
+
+const PHOTO_LIMITS = {
+  activity: 2,
+  attendance: 5,
+  serial_number: 20,
+};
+
+const PHOTO_LIMITS_SERVICE = {
+  before_service: 2,
+  capa_action_image: 3,
+  corrective_proof: 3,
+};
+
+const PHOTO_LIMITS_SALES = {
+  visit_documentation: 1 
+}
+
+
+const renderPhotoGroups = () => {
+  const groupedPhotos = groupPhotosByType(local.photos || []);
+  const allowedTypes = getAllowedPhotoTypesForForm(local);
+
+  return allowedTypes.map((photoType) => {
+    const photos = groupedPhotos[photoType] || [];
+
+    const limit = getPhotoLimit(photoType);
+    const canAddMore = photos.length < limit;
+
+    if (!photos.length && !canEdit) return null;
+
+    // console.log('check photos: ', photos)
 
     return (
-      <View key={key} style={styles.row}>
-        <Text style={styles.label}>{titleCase(key)}</Text>
+      <View key={photoType} style={styles.row}>
+        <Text style={styles.label}>{titleCase(photoType)}</Text>
 
-        <View style={styles.imageFieldBoxOld}>
-          <CameraInput
-            title={'none'}
-            image={uri}
-            onImageSelected={(asset) => {
-              if (!canEdit) return;
-              if (!asset) return;
+        {photos.map((photo) => {
+          const uri = resolvedImageUrls[photo.id] || null;
 
-              setLocal((prev) => ({
-                ...prev,
-                [key]: {
+          return (
+            <View key={photo.id} style={{ marginBottom: 12 }}>
+             <View style={styles.imageFieldBoxOld}>
+              {canEdit ? (
+                <CameraInput
+                  title={'none'}
+                  image={uri}
+                  disabled={!canEdit}
+                  onImageSelected={(asset) => {
+                    if (!canEdit) return;
+                    if (!asset) return;
+
+                    setLocal((prev) => ({
+                      ...prev,
+                      photos: (prev.photos || []).map((p) =>
+                        p.id === photo.id
+                          ? {
+                              ...p,
+                              __new: true,
+                              uri: asset.uri,
+                              fileName:
+                                asset.fileName ||
+                                asset.original_name ||
+                                asset.name ||
+                                'photo.jpg',
+                              type: asset.mimeType || asset.type || 'image/jpeg',
+                            }
+                          : p
+                      ),
+                    }));
+
+                    setResolvedImageUrls((prev) => ({
+                      ...prev,
+                      [photo.id]: asset.uri,
+                    }));
+                  }}
+                />
+              ) : !uri ? (
+                <ActivityIndicator
+                  style={{ height: 260, justifyContent: 'center' }}
+                  size="small"
+                />
+              ) : (
+                <View style={styles.imageWrapper}>
+                  {loadingPhotoIds[photo.id] && (
+                    <ActivityIndicator
+                      style={styles.imageLoader}
+                      size="small"
+                    />
+                  )}
+
+                  <Image
+                    source={{ uri }}
+                    style={styles.readOnlyImage}
+                    resizeMode="contain"
+                    progressiveRenderingEnabled
+                    fadeDuration={150}
+                    onLoadStart={() => {
+                      setLoadingPhotoIds((prev) => ({
+                        ...prev,
+                        [photo.id]: true,
+                      }));
+                    }}
+                    onLoadEnd={() => {
+                      setLoadingPhotoIds((prev) => ({
+                        ...prev,
+                        [photo.id]: false,
+                      }));
+                    }}
+                    onError={() => {
+                      setLoadingPhotoIds((prev) => ({
+                        ...prev,
+                        [photo.id]: false,
+                      }));
+                    }}
+                  />
+                </View>
+              )}
+            </View>
+
+              {loadingImages && !uri ? (
+                <ActivityIndicator style={{ marginTop: 8 }} />
+              ) : null}
+
+              {canEdit && (
+                <TouchableOpacity
+                  onPress={() => {
+                    setLocal((prev) => ({
+                      ...prev,
+                      photos: (prev.photos || []).filter(
+                        (p) => p.id !== photo.id
+                      ),
+                    }));
+
+                    setResolvedImageUrls((prev) => {
+                      const next = { ...prev };
+                      delete next[photo.id];
+                      return next;
+                    });
+                  }}
+                  style={[styles.smallBtn, { marginTop: 8 }]}
+                >
+                  <Text style={styles.smallBtnText}>Remove</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+          );
+        })}
+
+        {canEdit && canAddMore && (
+          <View style={styles.imageFieldBoxOld}>
+            <CameraInput
+              title={`Add ${titleCase(photoType)}`}
+              image={null}
+              disabled={!canEdit}
+              onImageSelected={(asset) => {
+                if (!canEdit) return;
+                if (!asset) return;
+
+                const tempId = `new-${Date.now()}-${Math.random()}`;
+
+                const newPhoto = {
+                  id: tempId,
                   __new: true,
+                  photo_type: photoType,
                   uri: asset.uri,
-                  fileName: asset.fileName,
-                  type: asset.type,
-                },
-              }));
+                  fileName:
+                    asset.fileName ||
+                    asset.original_name ||
+                    asset.name ||
+                    'photo.jpg',
+                  type: asset.mimeType || asset.type || 'image/jpeg',
+                };
 
-              setResolvedImageUrls((prev) => ({
-                ...prev,
-                [key]: asset.uri,
-              }));
-            }}
-            disabled={!canEdit}
-          />
-        </View>
+                setLocal((prev) => ({
+                  ...prev,
+                  photos: [...(prev.photos || []), newPhoto],
+                }));
 
-        {loadingImages && !uri ? (
-          <ActivityIndicator style={{ marginTop: 8 }} />
-        ) : null}
-
-        {canEdit && (
-          <TouchableOpacity
-            onPress={() => {
-              setLocal((p) => ({ ...p, [key]: null }));
-              setResolvedImageUrls((prev) => ({
-                ...prev,
-                [key]: null,
-              }));
-            }}
-            style={[styles.smallBtn, { marginTop: 8 }]}
-          >
-            <Text style={styles.smallBtnText}>Remove</Text>
-          </TouchableOpacity>
+                setResolvedImageUrls((prev) => ({
+                  ...prev,
+                  [tempId]: asset.uri,
+                }));
+              }}
+            />
+          </View>
         )}
       </View>
     );
-  };
+  });
+};
 
   /**
    * Renders the customer_contacts section.
@@ -906,13 +1407,131 @@ export default function CardInfo(props) {
    * - standard text field
    */
   const renderField = (key) => {
+      // console.log('FIELD:', key);
+      // console.log('VALUE:', local[key]);
+      // console.log('TYPE:', typeof local[key]);
     if (isHiddenKey(key)) return null;
-    if (key === 'customer_contacts') return renderCustomerContactsField();
-    if (isReadOnlyKey(key)) return renderReadOnly(key, local[key]);
-    if (isImageKey(key) || isKnownImageField(key)) return renderImageField(key);
-    if (/tanggal|date/i.test(key)) return renderDateField(key);
+
+    // photos handled separately
+    if (key === 'photos') return null;
+
+    if (key === 'customer_contacts') {
+      return renderCustomerContactsField();
+    }
+
+    if (isReadOnlyKey(key)) {
+      return renderReadOnly(key, local[key]);
+    }
+
+    if (/tanggal|date/i.test(key)) {
+      return renderDateField(key);
+    }
+
     return renderTextField(key);
   };
+
+  const getFormType = (obj) => {
+  return (
+    obj.visit_type ||
+    obj.form_type ||
+    obj.photos?.[0]?.form_type ||
+    null
+  );
+};
+
+const buildPhotoSyncPayload = (originalData, updatedData) => {
+  const oldPhotos = Array.isArray(originalData?.photos)
+    ? originalData.photos.filter(Boolean)
+    : [];
+
+  const newPhotosState = Array.isArray(updatedData?.photos)
+    ? updatedData.photos.filter(Boolean)
+    : [];
+
+  const oldPhotoIds = new Set(
+    oldPhotos
+      .map((photo) => photo?.id)
+      .filter((id) => id !== null && id !== undefined)
+  );
+
+  const currentExistingPhotoIds = new Set(
+    newPhotosState
+      .filter((photo) => !photo?.__new)
+      .map((photo) => photo?.id)
+      .filter((id) => id !== null && id !== undefined)
+  );
+
+  const delete_photo_ids = [...oldPhotoIds].filter(
+    (id) => !currentExistingPhotoIds.has(id)
+  );
+
+  const visitId = updatedData?.id || updatedData?.visit_id;
+  const formType = updatedData?.visit_type || updatedData?.form_type;
+
+  const new_photos = newPhotosState
+    .filter((photo) => photo?.__new || photo?.s3_key)
+    .map((photo) => ({
+      visit_id: Number(visitId),
+      form_type: formType,
+      photo_type: photo.photo_type,
+      s3_key: photo.s3_key,
+      original_name: photo.original_name || photo.fileName || photo.name,
+      mime_type: photo.mime_type || photo.type || photo.mimeType,
+      file_size: photo.file_size || photo.fileSize || photo.size,
+    }))
+    .filter((photo) => photo.s3_key && photo.photo_type);
+
+  return {
+    delete_photo_ids,
+    new_photos,
+  };
+};
+
+const patchJson = async (url, body, token) => {
+  const resp = await fetch(url, {
+    method: 'PATCH',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(body),
+  });
+
+  let json = null;
+  try {
+    json = await resp.json();
+  } catch {}
+
+  if (!resp.ok) {
+    throw new Error(json?.message || `Request failed (${resp.status})`);
+  }
+
+  return json;
+};
+
+const formatAnyDate = (dateString) => {
+  if (!dateString) return '';
+
+  const date = new Date(dateString);
+
+  return date.toLocaleDateString('en-GB', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  });
+};
+
+const formatAnyTime = (dateString) => {
+  if (!dateString) return '';
+
+  const date = new Date(dateString);
+
+  return date.toLocaleTimeString('en-US', {
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true,
+  });
+};
 
   /* -------------------------
    * Save / export logic
@@ -931,7 +1550,8 @@ export default function CardInfo(props) {
    * 7. PATCH both endpoints if needed
    * 8. refresh local state
    */
-  const handleSave = async () => {
+
+const handleSave = async () => {
     try {
       if (!canEdit) {
         Alert.alert('Info', 'This form is read only.');
@@ -943,21 +1563,8 @@ export default function CardInfo(props) {
         return;
       }
 
-      if (!local.id) {
+      if (!local.id && !local.visit_id) {
         Alert.alert('Error', 'Missing form id.');
-        return;
-      }
-
-      if (!local.visit_type) {
-        Alert.alert('Error', 'Missing form_type.');
-        return;
-      }
-
-      if (
-        local.visit_type === 'technician_activity' &&
-        (!local.technician_name || !String(local.technician_name).trim())
-      ) {
-        Alert.alert('Validation', 'Nama teknisi is required');
         return;
       }
 
@@ -968,24 +1575,23 @@ export default function CardInfo(props) {
         customer_contacts: cleanCustomerContacts(customerContacts),
       };
 
-      let withUploadedImages = preparedLocal;
+      let withUploadedImages;
+
       try {
         withUploadedImages = await uploadNewImages(preparedLocal);
       } catch (uploadErr) {
-        console.error('Image upload failed', uploadErr);
+        console.error('FAILED AT uploadNewImages:', uploadErr);
         Alert.alert('Upload failed', String(uploadErr?.message ?? uploadErr));
-        setSaving(false);
         return;
       }
 
       const original = {
         ...(data ?? {}),
-        customer_contacts: cleanCustomerContacts(parseCustomerContacts(data?.customer_contacts)),
+        customer_contacts: cleanCustomerContacts(
+          parseCustomerContacts(data?.customer_contacts)
+        ),
       };
 
-      /**
-       * Fields that should never be included in outgoing PATCH updates.
-       */
       const protectedCols = new Set([
         'id',
         'user_id',
@@ -998,243 +1604,222 @@ export default function CardInfo(props) {
         'is_draft',
         'visit_form_type',
         'product_id',
+        'product_name',
+        'product_type',
+        'brand_name',
+        'serial_numbers',
         'customer_id',
         'visited_at',
         'visit_type',
         'sales_category',
         'users_json',
+        'photos',
+        'resolvedImageUrls',
       ]);
 
-      /**
-       * Normalizes values so comparisons are more reliable.
-       * Prevents false positives when checking whether fields changed.
-       */
-      const normalize = (v) => {
-        if (v instanceof Date) return v.toISOString();
-        if (v === null || typeof v === 'undefined') return null;
+      const normalize = (value) => {
+        if (value instanceof Date) return value.toISOString();
+        if (value === null || typeof value === 'undefined') return null;
 
-        if (typeof v === 'string') {
-          const s = v.trim();
-
-          if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
-
-          const isoMatch = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?/.test(s);
-          if (isoMatch) return s;
-
-          return s;
+        if (typeof value === 'string') {
+          return value.trim();
         }
 
         try {
-          return JSON.stringify(v);
+          return JSON.stringify(value);
         } catch {
-          return String(v);
+          return String(value);
         }
       };
 
-      /**
-       * Build update payload by comparing edited values to original values.
-       * Only changed fields are included.
-       */
       const updates = {};
-      for (const k of Object.keys(withUploadedImages)) {
-        if (protectedCols.has(k)) continue;
-        if (isHiddenKey(k)) continue;
 
-        const newVal = withUploadedImages[k];
-        const origVal = original[k];
+      for (const key of Object.keys(withUploadedImages)) {
+        if (protectedCols.has(key)) continue;
+        if (isHiddenKey(key)) continue;
 
-        const n = normalize(newVal);
-        const o = normalize(origVal);
+        const newValue = withUploadedImages[key];
+        const oldValue = original[key];
 
-        const changed =
-          (n === null && o !== null) ||
-          (n !== null && o === null) ||
-          (n !== null && o !== null && n !== o);
-
-        if (!changed) continue;
-
-        updates[k] = newVal instanceof Date ? newVal.toISOString() : newVal;
-      }
-
-      if (Object.keys(updates).length === 0) {
-        setLocal(withUploadedImages);
-        await resolveExistingImages(withUploadedImages);
-        await safeOnSave(withUploadedImages);
-        Alert.alert('No changes', 'Nothing to update.');
-        return;
-      }
-
-      /**
-       * Split changed fields into:
-       * - visitUpdates -> goes to visit header endpoint
-       * - detailUpdates -> goes to sales/service/activity detail endpoint
-       */
-      const visitUpdates = {};
-      const detailUpdates = {};
-
-      for (const [k, v] of Object.entries(updates)) {
-        if (VISIT_EDITABLE_FIELDS.has(k)) {
-          visitUpdates[k] = v;
-        } else {
-          detailUpdates[k] = v;
+        if (normalize(newValue) !== normalize(oldValue)) {
+          updates[key] =
+            newValue instanceof Date ? newValue.toISOString() : newValue;
         }
       }
 
-      /**
-       * Read current user_id from local storage for API calls.
-       */
-      let userId = '1';
-      try {
-        const stored = await AsyncStorage.getItem('user_id');
-        if (stored) userId = stored;
-      } catch (e) {
-        console.warn('Failed reading user_id from storage, using fallback "1"', e);
+      const visitUpdates = {};
+      const detailUpdates = {};
+
+      for (const [key, value] of Object.entries(updates)) {
+        if (VISIT_EDITABLE_FIELDS.has(key)) {
+          visitUpdates[key] = value;
+        } else {
+          detailUpdates[key] = value;
+        }
       }
 
-      const host = apiHost;
       const token = await AsyncStorage.getItem('token');
 
-      /**
-       * Determine the visit id to use in PATCH endpoints.
-       */
       const visitId = withUploadedImages.visit_id || withUploadedImages.id;
 
       if (!visitId) {
         throw new Error('Missing visit id.');
       }
 
-      /**
-       * Determine which detail endpoint to hit based on form type.
-       */
-      let detailType = null;
+      const formType = getFormType(withUploadedImages);
 
-      if (
-        withUploadedImages.form_type === 'technician_activity' ||
-        withUploadedImages.visit_type === 'technician_activity'
-      ) {
-        detailType = 'activity';
-      } else if (
-        withUploadedImages.form_type === 'technician_service' ||
-        withUploadedImages.visit_type === 'technician_service'
-      ) {
-        detailType = 'service';
-      } else {
-        detailType = 'sales';
+      if (!formType) {
+        throw new Error('Missing form type.');
       }
 
-      /**
-       * PATCH visit header fields first if there are any.
-       */
+      const detailType =
+        formType === 'technician_activity'
+          ? 'activity'
+          : formType === 'technician_service'
+            ? 'service'
+            : 'sales';
+
       if (Object.keys(visitUpdates).length > 0) {
-        const visitUrl = `${host}/api/visits/${encodeURIComponent(
-          visitId
-        )}/visit?user_id=${encodeURIComponent(userId)}`;
-
-        const visitResp = await fetch(visitUrl, {
-          method: 'PATCH',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${token}`,
-          },
-          body: JSON.stringify(visitUpdates),
-        });
-
-        let visitJson = null;
-        try {
-          visitJson = await visitResp.json();
-        } catch (e) {}
-
-        if (!visitResp.ok) {
-          throw new Error(
-            visitJson?.message || `Failed to update visit header (status ${visitResp.status})`
-          );
-        }
+        await patchJson(
+          `${apiHost}/api/visits/${encodeURIComponent(visitId)}/visit`,
+          visitUpdates,
+          token
+        );
       }
 
-      /**
-       * PATCH detail fields next if there are any.
-       */
       if (Object.keys(detailUpdates).length > 0) {
-        const detailUrl = `${host}/api/visits/${encodeURIComponent(
-          visitId
-        )}/${detailType}?user_id=${encodeURIComponent(userId)}`;
-
-        const detailResp = await fetch(detailUrl, {
-          method: 'PATCH',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${token}`,
-          },
-          body: JSON.stringify(detailUpdates),
-        });
-
-        let detailJson = null;
-        try {
-          detailJson = await detailResp.json();
-        } catch (e) {}
-
-        if (!detailResp.ok) {
-          throw new Error(
-            detailJson?.message || `Failed to update ${detailType} detail (status ${detailResp.status})`
-          );
-        }
+        await patchJson(
+          `${apiHost}/api/visits/${encodeURIComponent(visitId)}/${detailType}`,
+          detailUpdates,
+          token
+        );
       }
 
-      /**
-       * Refresh local state after a successful save.
-       */
+      const rawPhotoPayload = buildPhotoSyncPayload(data, withUploadedImages);
+
+      const hasPhotoChanges =
+        rawPhotoPayload.delete_photo_ids.length > 0 ||
+        rawPhotoPayload.new_photos.length > 0;
+
+      if (hasPhotoChanges) {
+        const userId = await AsyncStorage.getItem('user_id');
+
+        const photoPayload = {
+          ...rawPhotoPayload,
+          user_id: userId,
+          form_type: detailType,
+        };
+
+        await patchJson(
+          `${apiHost}/api/visits/${encodeURIComponent(visitId)}/photos`,
+          photoPayload,
+          token
+        );
+      }
+
       setLocal(withUploadedImages);
       setCustomerContacts(parseCustomerContacts(withUploadedImages.customer_contacts));
+
       await resolveExistingImages(withUploadedImages);
       await safeOnSave(withUploadedImages);
+
       Alert.alert('Success', 'Form updated successfully.');
     } catch (err) {
-      console.error('Save failed', err);
+      console.error('Save failed at final catch:', err);
+      console.error('Stack:', err?.stack);
       Alert.alert('Save failed', err?.message ?? String(err));
     } finally {
       setSaving(false);
     }
   };
+  
+  const buildPhotoSummaryRowsForExcel = (photos = []) => {
+    const grouped = groupPhotosByType(photos);
 
-  /* -------------------------
-   * Export to PDF
-   * ------------------------- */
+    const rows = [];
+
+    for (const photoType of allowedPhotoTypes) {
+      const items = grouped[photoType] || [];
+
+      if (!items.length) continue;
+
+      rows.push({
+        Field: titleCase(photoType),
+        Value: `${items.length} photo(s) - see Photos sheet`,
+      });
+    }
+
+    return rows;
+  };
+
+  const buildPhotoLinkRowsForExcel = (photos = []) => {
+    const grouped = groupPhotosByType(photos);
+
+    const rows = [];
+
+    for (const photoType of allowedPhotoTypes) {
+      const items = grouped[photoType] || [];
+
+      for (let index = 0; index < items.length; index++) {
+        const photo = items[index];
+
+        const url = photo.s3_key
+          ? `${API_BASE}/api/uploads/image/open?key=${encodeURIComponent(photo.s3_key)}`
+          : null;
+
+        rows.push({
+          PhotoType: titleCase(photoType),
+          PhotoNo: index + 1,
+          Link: url ? `Open Photo ${index + 1}` : '-',
+          Hyperlink: url,
+          S3Key: photo.s3_key || '-',
+        });
+      }
+    }
+
+    return rows;
+  };
 
   /**
    * Builds printable HTML used to export the form into a PDF.
    * Includes special formatting for users_json and customer_contacts.
    */
-  const buildHtmlForPdf = (obj) => {
-    const rows = Object.keys(obj)
+   const buildRowsForExcel = async (obj) => {
+    const normalRows = Object.keys(obj)
+      .filter((k) => k !== 'photos')
       .map((k) => {
         let displayValue = '';
 
         if (k === 'users_json') {
           try {
             const users =
-              typeof obj[k] === 'string'
-                ? JSON.parse(obj[k])
-                : obj[k];
+              typeof obj[k] === 'string' ? JSON.parse(obj[k]) : obj[k];
 
-            if (Array.isArray(users) && users.length > 0) {
-              displayValue = users
-                .map((u, i) => `${i + 1}. ${u.nama || '-'} (${u.jabatan || '-'})`)
-                .join('<br/>');
-            } else {
-              displayValue = '-';
-            }
-          } catch (e) {
+            displayValue =
+              Array.isArray(users) && users.length > 0
+                ? users
+                    .map(
+                      (u, i) =>
+                        `${i + 1}. ${u.nama || '-'} (${u.jabatan || '-'})`
+                    )
+                    .join('\n')
+                : '-';
+          } catch {
             displayValue = '-';
           }
         } else if (k === 'customer_contacts') {
           try {
             const contacts = parseCustomerContacts(obj[k]);
+
             displayValue = contacts.length
               ? contacts
-                  .map((u, i) => `${i + 1}. ${u.nama || '-'} (${u.jabatan || '-'})`)
-                  .join('<br/>')
+                  .map(
+                    (u, i) =>
+                      `${i + 1}. ${u.nama || '-'} (${u.jabatan || '-'})`
+                  )
+                  .join('\n')
               : '-';
-          } catch (e) {
+          } catch {
             displayValue = '-';
           }
         } else if (obj[k] && typeof obj[k] === 'object' && obj[k].__new) {
@@ -1251,61 +1836,144 @@ export default function CardInfo(props) {
           displayValue = obj[k] ?? '';
         }
 
-        return `
-          <tr>
-            <td style="padding:8px;border:1px solid #ddd;font-weight:600;vertical-align:top;">
-              ${titleCase(k)}
-            </td>
-            <td style="padding:8px;border:1px solid #ddd;">
-              ${String(displayValue)}
-            </td>
-          </tr>
-        `;
-      })
-      .join('');
+        return {
+          Field: titleCase(k),
+          Value: String(displayValue),
+        };
+      });
 
-    return `
-      <html>
-        <head>
-          <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-        </head>
-        <body style="font-family: Arial, sans-serif; padding:20px;">
-          <h2>Form Export — ${obj.form_type} — ID: ${obj.id ?? ''}</h2>
-          <table style="border-collapse: collapse; width:100%;">
-            ${rows}
-          </table>
-        </body>
-      </html>
-    `;
+    const photoSummaryRows = buildPhotoSummaryRowsForExcel(obj.photos || []);
+    return [...normalRows, ...photoSummaryRows];
   };
+
+  const exportFormToExcel = async (obj) => {
+  try {
+    const rows = await buildRowsForExcel(obj);
+    const photoRows = buildPhotoLinkRowsForExcel(obj.photos || []);
+
+    const worksheet = XLSX.utils.json_to_sheet(rows);
+
+    Object.keys(worksheet).forEach((cell) => {
+      if (cell[0] === '!') return;
+
+      worksheet[cell].s = {
+        alignment: {
+          wrapText: true,
+          vertical: 'top',
+        },
+      };
+    });
+
+    worksheet["!cols"] = [
+      { wch: 30 },
+      { wch: 100 },
+    ];
+
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, worksheet, "Form Export");
+
+    if (photoRows.length > 0) {
+      const photoSheetRows = photoRows.map((row) => ({
+        PhotoType: row.PhotoType,
+        PhotoNo: row.PhotoNo,
+        Link: row.Link,
+        S3Key: row.S3Key,
+      }));
+
+      const photoWorksheet = XLSX.utils.json_to_sheet(photoSheetRows);
+
+      photoRows.forEach((row, index) => {
+        if (!row.Hyperlink) return;
+
+        const excelRow = index + 2; // row 1 is header
+        const cellAddress = `C${excelRow}`; // Link column
+
+        photoWorksheet[cellAddress].l = {
+          Target: row.Hyperlink,
+          Tooltip: row.Hyperlink,
+        };
+      });
+
+      photoWorksheet["!cols"] = [
+        { wch: 25 },
+        { wch: 10 },
+        { wch: 20 },
+        { wch: 100 },
+      ];
+
+      XLSX.utils.book_append_sheet(workbook, photoWorksheet, "Photos");
+    }
+
+    const excelBase64 = XLSX.write(workbook, {
+      type: "base64",
+      bookType: "xlsx",
+    });
+
+    const fileName = `form-export-${obj.visit_type || "form"}-${obj.id || Date.now()}.xlsx`;
+    const fileUri = FileSystem.documentDirectory + fileName;
+
+    await FileSystem.writeAsStringAsync(fileUri, excelBase64, {
+      encoding: "base64",
+    });
+
+    if (!(await Sharing.isAvailableAsync())) {
+      alert("Sharing is not available on this device");
+      return;
+    }
+
+    await Sharing.shareAsync(fileUri, {
+      mimeType:
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      dialogTitle: "Export Form Data",
+      UTI: "com.microsoft.excel.xlsx",
+    });
+  } catch (error) {
+    console.error(error);
+    alert("Failed to export Excel file");
+  }
+};
 
   /**
    * Exports the current form data as a PDF and opens the share sheet.
    */
-  const handleDownload = async () => {
+    const handleDownload = async () => {
     try {
-      if (!local) return Alert.alert('Nothing to export');
+      if (!local) {
+        return Alert.alert('Nothing to export');
+      }
 
-      const html = buildHtmlForPdf({
+      await exportFormToExcel({
         ...local,
         customer_contacts: cleanCustomerContacts(customerContacts),
       });
 
-      const { uri: pdfUri } = await Print.printToFileAsync({ html });
-
-      if (!pdfUri) throw new Error('Failed to generate PDF');
-
-      const canShare = await Sharing.isAvailableAsync();
-      if (canShare) {
-        await Sharing.shareAsync(pdfUri, { dialogTitle: 'Export PDF' });
-      } else {
-        Alert.alert('Saved', `PDF generated at: ${pdfUri}`);
-      }
     } catch (err) {
       console.error('Export failed', err);
-      Alert.alert('Export failed', String(err?.message ?? err));
+
+      Alert.alert(
+        'Export failed',
+        String(err?.message ?? err)
+      );
     }
   };
+
+  const getFormTitle = (visitType) => {
+  switch (visitType) {
+    case 'sales':
+      return 'Sales Visit';
+
+    case 'technician_activity':
+      return 'Technician Activity';
+
+    case 'technician_service':
+      return 'Technician Service';
+
+    default:
+      return visitType;
+  }
+};
+
+
 
   /* -------------------------
    * Render
@@ -1340,35 +2008,93 @@ export default function CardInfo(props) {
    */
   return (
     <SafeAreaView style={styles.safeArea} edges={['left', 'right', 'bottom']}>
-      <LinearGradient
-        colors={['#60A5FA', '#3B82F6']}
-        start={{ x: 0, y: 0 }}
-        end={{ x: 1, y: 1 }}
+      <ImageBackground
+        source={DetailHeader}
         style={[
           styles.topSection,
-          { paddingTop: insets.top, height: insets.top + 160 },
-          { backgroundColor: formTypeColor },
+          {
+            paddingTop: insets.top,
+            height: insets.top + 200,
+            backgroundColor: '#0136A7',
+          },
         ]}
+        resizeMode="contain"
       >
-        <Text style={styles.headerText}>Form Details</Text>
-      </LinearGradient>
+        <View style={styles.headerContent}>
+          <TouchableOpacity onPress={() => navigation.goBack()}>
+            <Ionicons
+              name="chevron-back-outline"
+              size={35}
+              color="white"
+            />
+          </TouchableOpacity>
+
+          <Text style={styles.headerText}>
+            Form Details
+          </Text>
+        </View>
+      </ImageBackground>
 
       <View style={styles.bottomSection}>
+         
+          <Image
+            source={TopPattern}
+            style={styles.topPattern}
+            resizeMode="cover"
+          />
+
+          <Image
+            source={BottomWave}
+            style={styles.bottomWave}
+            resizeMode="cover"
+          />
+
         <KeyboardAwareScrollView
           contentContainerStyle={styles.formContainer}
           keyboardShouldPersistTaps="handled"
           enableResetScrollToCoords={false}
         >
-          <View style={styles.headerRow}>
-            <Text style={styles.headerId}>ID: {local.id}</Text>
-            <Text style={styles.headerType}>{local.form_type}</Text>
-          </View>
+       
+        <View style={styles.cardWrapper}>
+          <View style={styles.card}>
 
-          {!canEdit && (
-            <View style={styles.readOnlyBanner}>
-              <Text style={styles.readOnlyBannerText}>Read only</Text>
+            {/* Top Row */}
+            <View style={styles.headerRow}>
+              <View>
+              <View style={styles.statusBadge}>
+                <Ionicons
+                  name="checkmark-circle"
+                  size={18}
+                  color="#1B9C52"
+                />
+                <Text style={styles.statusText}>SUBMITTED</Text>
+              </View>
+
+              <View style={styles.content}>
+                <Text style={styles.title}>
+                  {getFormTitle(local.visit_type)}
+                </Text>
+
+                <Text style={styles.subtitle}>
+                  Submitted on {formatAnyDate(local.visited_at)}, {formatAnyTime(local.visited_at)}
+                </Text>
+
+                <Text style={styles.user}>
+                  by {local.user_name}
+                </Text>
+              </View>
+              </View>
+
+              <View style={styles.iconContainer}>
+                <Ionicons
+                  name="document-text-outline"
+                  size={35}
+                  color="#18A558"
+                />
+              </View>
             </View>
-          )}
+           </View>
+          </View>
 
           {local.users_json &&
             renderUsersField(
@@ -1376,8 +2102,9 @@ export default function CardInfo(props) {
                 ? JSON.parse(local.users_json)
                 : local.users_json
             )}
-
-          {safeKeys.map((k) => renderField(k))}
+          
+          {renderDetailSections()}
+       
 
           <View style={styles.buttonRow}>
             <TouchableOpacity onPress={handleDownload} style={styles.downloadBtn} disabled={saving}>
@@ -1408,32 +2135,72 @@ export default function CardInfo(props) {
  * Styles
  * ------------------------- */
 const styles = StyleSheet.create({
-  safeArea: {flex: 1, backgroundColor: '#fff'},
+  safeArea: {flex: 1, backgroundColor: 'white'},
   topSection: {
-    justifyContent: 'flex-end',
+    justifyContent: 'flex-start',
     paddingHorizontal: 24,
     paddingBottom: 18,
+  },
+  imageWrapper: {
+    position: 'relative',
+    width: '100%',
+    height: 260,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  imageLoader: {
+    position: 'absolute',
+    zIndex: 2,
+  },
+  readOnlyImage: {
+    width: '100%',
+    height: 260,
+    borderRadius: 10,
+    backgroundColor: '#F9FAFB',
   },
   headerText: {
     color: 'white',
     fontSize: 28,
     fontWeight: '700',
-    marginBottom: 40,
+    marginBottom: 0,
+    marginLeft: 10
   },
   bottomSection: {
     flex: 1,
-    backgroundColor: 'white',
+    backgroundColor: '#F6FAFF',
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
-    marginTop: -28,
+    // overflow: 'hidden',
+    borderWidth: 1,
+    borderBottomWidth: 0,
+    marginTop: -50,
     shadowColor: '#000',
-    shadowOpacity: 0.08,
-    shadowRadius: 12,
-    elevation: 6,
+    shadowOpacity: 0.12,
+    shadowRadius: 24,
+    shadowOffset: {
+        width: 0,
+        height: -6,
+    },
+  },
+  topPattern: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    width: '100%',
+    height: 220,
+    opacity: 0.35,
+  },
+  bottomWave: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    width: '100%',
+    height: 220,
+    opacity: 0.35,
   },
   formContainer: {
     paddingHorizontal: 24,
-    paddingTop: 18,
+    paddingTop: 28,
     paddingBottom: 40,
   },
   headerRow: {
@@ -1445,17 +2212,32 @@ const styles = StyleSheet.create({
   headerId: {fontSize: 14, fontWeight: '700', color: '#0F172A'},
   headerType: {fontSize: 12, color: '#6B7280', textTransform: 'lowercase'},
   readOnlyBanner: {
-    backgroundColor: '#FEF3C7',
-    borderColor: '#F59E0B',
+    backgroundColor: '#74C365',
+    borderColor: '#74C365',
     borderWidth: 1,
-    paddingVertical: 10,
+    paddingVertical: 12,
     paddingHorizontal: 12,
-    borderRadius: 10,
+    borderRadius: 20,
     marginBottom: 16,
+    flexDirection: 'row',
+    gap: 5,
+    width: 150,
+    marginLeft: 20,
+    marginTop: 20
+  },
+  bodyBg: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: '100%',
+    width: '100%',
+    opacity: 0.55,
   },
   readOnlyBannerText: {
-    color: '#92400E',
+    color: '#0B6623',
     fontWeight: '700',
+    fontSize: 15
   },
   row: {marginBottom: 18},
   labelRow: {flexDirection: 'row', alignItems: 'center', marginBottom: 8},
@@ -1496,9 +2278,15 @@ const styles = StyleSheet.create({
   imageFieldBoxOld: {
     borderWidth: 1,
     borderColor: '#E5E7EB',
-    borderRadius: 10,
+    borderRadius: 12,
     padding: 8,
     backgroundColor: '#FFFFFF',
+    overflow: 'hidden',
+  },
+  readOnlyImage: {
+    width: '100%',
+    height: 220,
+    borderRadius: 12,
   },
   smallBtn: {
     paddingVertical: 6,
@@ -1581,4 +2369,111 @@ const styles = StyleSheet.create({
     borderColor: '#EDEFF2',
   },
   cancelText: { color: 'white', fontWeight: '700' },
+  headerContent: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',      // vertically centers icon + text
+    paddingHorizontal: 0,
+    paddingBottom: 40,            // adjust until it looks right
+  },
+
+ card: {
+  backgroundColor: '#FFF',
+  borderRadius: 22,
+  paddingVertical: 22,
+  paddingLeft: 10,
+  paddingRight: 20,
+
+  alignSelf: 'center',
+  width: '100%',
+  minHeight: 210,
+
+  borderWidth: 1,
+  borderColor: '#EEF3F8',
+
+  shadowColor: '#0B1F3A',
+  shadowOpacity: 0.16,
+  shadowRadius: 22,
+  shadowOffset: {
+    width: 0,
+    height: 12,
+  },
+  elevation: 34,
+
+},
+
+headerRow: {
+  flexDirection: 'row',
+  alignItems: 'flex-start',
+},
+
+leftSection: {
+  flex: 1,
+  paddingRight: 20,
+},
+
+
+statusBadge: {
+  flexDirection: 'row',
+  alignItems: 'center',
+  alignSelf: 'flex-start',
+
+  backgroundColor: '#E6F7EC',
+
+  paddingHorizontal: 14,
+  paddingVertical: 7,
+
+  borderRadius: 999,
+},
+
+statusText: {
+  marginLeft: 8,
+  color: '#148A45',
+  fontWeight: '800',
+  fontSize: 13,
+  letterSpacing: 0.5,
+},
+
+iconContainer: {
+  width: 74,
+  height: 74,
+  borderRadius: 22,
+  backgroundColor: '#EEF9F2',
+  justifyContent: 'center',
+  alignItems: 'center',  
+},
+
+content: {
+  marginTop: 26,
+},
+
+title: {
+  fontSize: 22,
+  fontWeight: '800',
+  color: '#0B1F3A',
+  lineHeight: 34,
+},
+
+subtitle: {
+  marginTop: 14,
+  color: 'black',
+  fontSize: 14,
+  lineHeight: 22,
+  flexShrink: 1
+},
+
+user: {
+  marginTop: 6,
+  color: 'black',
+  fontSize: 14,
+  lineHeight: 22,
+},
+
+cardWrapper: {
+  width: '100%',
+  paddingHorizontal: 0,
+  marginTop: 18,
+  marginBottom: 20,
+},
+
 });

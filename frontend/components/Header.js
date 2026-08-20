@@ -19,11 +19,13 @@
  */
 
 import React from 'react';
-import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, ImageBackground } from 'react-native';
 import { FontAwesome5 } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
+import HomeHeader from '../assets/home_header.png';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
-export default function Header({ title, navigation }) {
+export default function Header({ userName, navigation, title }) {
 
    const handleBackPress = () => {
     if (title === "Tasks") {
@@ -42,23 +44,39 @@ export default function Header({ title, navigation }) {
   };
 
   return (
-    <LinearGradient
-      colors={['#60A5FA', '#3B82F6']}  // Blue gradient background
-      start={{ x: 0, y: 0 }}           // Gradient direction: top-left → bottom-right
-      end={{ x: 1, y: 1 }}
+    <ImageBackground
+      source={HomeHeader}
       style={styles.headerContainer}
+      pointerEvents="box-none"
     >
       <View style={styles.headerContent}>
 
-        {/* Back button */}
-        <TouchableOpacity onPress={handleBackPress}>
-          <FontAwesome5 name="arrow-left" size={24} color="#fff" />
-        </TouchableOpacity>
-        
-        {/* Header Title */}
-        <Text style={styles.headerTitle}>{title}</Text>
+        <View style={styles.titleRow}>
+          <TouchableOpacity onPress={handleBackPress}>
+            <FontAwesome5
+              name="arrow-left"
+              size={24}
+              color="#fff"
+            />
+          </TouchableOpacity>
+
+          <View style={styles.textContainer}>
+            <Text style={styles.greeting}>
+              Selamat Datang,
+            </Text>
+
+            <Text style={styles.name}>
+              {userName}
+            </Text>
+
+            <Text style={styles.subtitle}>
+              Pilih menu untuk memulai
+            </Text>
+          </View>
+        </View>
+
       </View>
-    </LinearGradient>
+    </ImageBackground>
   );
 }
 
@@ -71,7 +89,7 @@ const styles = StyleSheet.create({
     top: 0,
     left: 0,
     right: 0,
-    height: '32%',                  // Large, curved header at the top
+    height: 220,                  // Large, curved header at the top
     borderBottomLeftRadius: 80,
     borderBottomRightRadius: 80,
     paddingHorizontal: 25,
@@ -82,8 +100,9 @@ const styles = StyleSheet.create({
   },
 
   headerContent: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    position: 'absolute',
+    top: 80,
+    left: 24,
   },
 
   headerTitle: {
@@ -92,4 +111,33 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     marginLeft: 15,                  // Space between icon and title
   },
+
+  titleRow: {
+  flexDirection: 'row',
+  alignItems: 'flex-start',
+},
+
+textContainer: {
+  marginLeft: 10,
+},
+
+greeting: {
+  color: '#FFFFFF',
+  fontSize: 20,
+  fontWeight: '600',
+},
+
+name: {
+  color: '#FFFFFF',
+  fontSize: 34,
+  fontWeight: '800',
+  lineHeight: 40,
+},
+
+subtitle: {
+  marginTop: 12,
+  color: 'rgba(255,255,255,0.85)',
+  fontSize: 16,
+  fontWeight: '500',
+},
 });

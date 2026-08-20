@@ -1,100 +1,74 @@
 /**
  * FooterPagination Component
  * ---------------------------
- * A reusable footer used for multi-step forms (pagination-style navigation).
- *
- * Features:
- * - Displays a "Back" button and either a "Next" or "Submit" button.
- * - Automatically switches the right button to "Submit" when `page === 3`.
- * - Accepts multiple prop name variations for better compatibility with parents.
- *   (e.g., onBackPress, onLeft, onPrevious all map to onBack)
- *
- * Props:
- *  @param {number} page                  - Current page index (used to determine if it's the last page).
- *
- *  Navigation Callbacks (flexible naming):
- *  @param {function} onBack              - Invoked when the Back button is pressed.
- *  @param {function} onNext              - Invoked when the Next button is pressed.
- *  @param {function} onSubmit            - Invoked on final page instead of Next.
- *
- *  Disabled State:
- *  @param {boolean} leftDisabled         - When true, disables and fades the Back button.
+ * Reusable footer for multi-step forms.
  *
  * Behavior:
- * - If parent doesn't provide callbacks, the component safely defaults them to no-op functions.
- * - The component supports multiple possible prop names so parent components don't break
- *   when using different naming conventions.
- *
- * UI Notes:
- * - Buttons are evenly spaced using flex: 1.
- * - Includes slight elevation/shadow for modern UI appearance.
+ * - Shows Back and Next buttons before the final page.
+ * - Shows Save Draft/Cancel and Submit buttons on the final page.
+ * - Disables the Back button when leftDisabled is true.
  */
 
 import React from "react";
-import { View, Text, TouchableOpacity, StyleSheet } from "react-native";
+import {
+  View,
+  Text,
+  TouchableOpacity,
+  StyleSheet,
+} from "react-native";
 
 const PRIMARY = "#3B82F6";
+const SAVE_GREEN = "#63bf3c";
 
-export default function FooterPagination(props) {
-  // Extract props with fallbacks to alternate prop names
-  const {
-    page = 1,
+const noop = () => {};
 
-    // Flexible mapping for Back button callback
-    onBack = props.onLeftPress || props.onBackPress || props.onLeft || props.onPrevious,
+export default function FooterPagination({
+  page = 1,
+  lastPage = 3,
+  mode = "submit",
+  leftDisabled = false,
+  onLeftPress = noop,
+  onRightPress = noop,
+  onSubmit = noop,
+  onSave = noop,
+  navigation,
+}) {
+  const isLastPage = page === lastPage;
+  const isDraftMode = mode === "draft";
 
-    // Flexible mapping for Next button callback
-    onNext = props.onRightPress || props.onNextPress || props.onRight || props.onForward,
+  const handleSecondaryPress = () => {
+    if (!isDraftMode) {
+      onSave();
+      return;
+    }
 
-    // Flexible mapping for Submit callback
-    onSubmit = props.onSubmit || props.onFinish || props.onConfirm,
-
-    onSave = props.onSave || props.onDraft || props.onTempSave,
-
-
-    // Flexible mapping for disabling the Back button
-    leftDisabled =
-      typeof props.leftDisabled !== "undefined"
-        ? props.leftDisabled
-        : props.disabledBack || props.leftDisabled || false,
-  } = props;
-
-  const isLastPage = page === 3;
-
-  // Safe fallback handlers so undefined functions are never called.
-  const handleBack = onBack || (() => {});
-  const handleNext = onNext || (() => {});
-  const handleSubmit = onSubmit || (() => {});
-  const handleSave = onSave || (() => {});
-
+    navigation?.navigate("Menu");
+  };
 
   return (
     <View style={styles.container}>
-
-      {/* Back Button */}
       <TouchableOpacity
-        onPress={handleBack}
+        onPress={onLeftPress}
         disabled={leftDisabled}
         activeOpacity={0.8}
         style={[
           styles.backButton,
-          leftDisabled && styles.disabledBack, // Visual disabled state
+          leftDisabled && styles.disabledBack,
         ]}
       >
         <Text
           style={[
             styles.backText,
-            leftDisabled && styles.disabledBackText, // Dim text when disabled
+            leftDisabled && styles.disabledBackText,
           ]}
         >
           Back
         </Text>
       </TouchableOpacity>
 
-      {/* Next or Submit Button depending on current page */}
       {!isLastPage ? (
         <TouchableOpacity
-          onPress={handleNext}
+          onPress={onRightPress}
           style={styles.nextButton}
           activeOpacity={0.9}
         >
@@ -103,19 +77,25 @@ export default function FooterPagination(props) {
       ) : (
         <View style={styles.lastPageGroup}>
           <TouchableOpacity
-            onPress={handleSave}
-            style={[styles.nextButton, {backgroundColor: '#63bf3c'}]}
+            onPress={handleSecondaryPress}
+            style={[
+              styles.nextButton,
+              { backgroundColor: SAVE_GREEN },
+            ]}
             activeOpacity={0.9}
           >
-            <Text style={styles.nextText}>Save Draft</Text>
+            <Text style={styles.nextText}>
+              {"Save Draft"}
+            </Text>
           </TouchableOpacity>
-          
+
           <TouchableOpacity
-            onPress={handleSubmit}
+            onPress={onSubmit}
             style={styles.nextButton}
             activeOpacity={0.9}
           >
-            <Text style={styles.nextText}>Submit</Text>
+            <Text style={styles.nextText}>
+              {"Submit"}</Text>
           </TouchableOpacity>
         </View>
       )}
@@ -123,9 +103,6 @@ export default function FooterPagination(props) {
   );
 }
 
-/* ------------------------------------------------------------------
- * Styles
- * ------------------------------------------------------------------ */
 const styles = StyleSheet.create({
   container: {
     flexDirection: "row",
@@ -141,11 +118,8 @@ const styles = StyleSheet.create({
     backgroundColor: "#fff",
     borderWidth: 1,
     borderColor: "#d1d5db",
-
     justifyContent: "center",
     alignItems: "center",
-
-    // Subtle shadow for card-like appearance
     shadowColor: "#000",
     shadowOffset: { width: 0, height: 3 },
     shadowOpacity: 0.08,
@@ -154,7 +128,7 @@ const styles = StyleSheet.create({
   },
 
   disabledBack: {
-    opacity: 0.6, // slightly faded look when disabled
+    opacity: 0.6,
   },
 
   backText: {
@@ -163,7 +137,7 @@ const styles = StyleSheet.create({
   },
 
   disabledBackText: {
-    color: "#9ca3af", // muted text color when disabled
+    color: "#9ca3af",
   },
 
   nextButton: {
@@ -182,14 +156,10 @@ const styles = StyleSheet.create({
   },
 
   lastPageGroup: {
-    flexDirection: 'row',
-    flex: 2,             // ← makes Save + Submit take same total space as Back
-    gap: 8
+    flexDirection: "row",
+    flex: 2,
+    gap: 8,
   },
-
-saveButton: {
-  backgroundColor: '#63bf3c',
-  marginRight: 10,
-},
-
 });
+
+
