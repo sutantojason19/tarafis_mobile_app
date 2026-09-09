@@ -102,6 +102,25 @@ export default function Form1Screen({ navigation, route }) {
   const [selectedHospital, setSelectedHospital] = useState(null);
 
   const originalFormRef = useRef(null);
+  const scrollRef = useRef(null);
+  const noteInputRef = useRef(null);
+
+  // const [keyboardHeight, setKeyboardHeight] = useState(0);
+
+  // useEffect(() => {
+  //   const showSub = Keyboard.addListener('keyboardDidShow', (e) => {
+  //     setKeyboardHeight(e.endCoordinates.height);
+  //   });
+
+  //   const hideSub = Keyboard.addListener('keyboardDidHide', () => {
+  //     setKeyboardHeight(0);
+  //   });
+
+  //   return () => {
+  //     showSub.remove();
+  //     hideSub.remove();
+  //   };
+  // }, []);
   
   
   const isEdit = route?.params?.isEdit ?? false;
@@ -1215,20 +1234,24 @@ const updateForm = async ({ isDraft }) => {
       <FormHeader title="Sales Visit Customer" navigation={navigation} isEdit={isEdit} formId={formId}  hasUnsavedChanges={hasUnsavedChanges} />
       <ImageBackground source={formBg} style={{ flex: 1 }} resizeMode="cover">
 
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <TouchableWithoutFeedback onPress={Keyboard.dismiss} accessible={false}>
+      <TouchableWithoutFeedback onPress={Keyboard.dismiss} accessible={false}>
         <KeyboardAwareScrollView
-          style={[styles.formContent, { marginTop: HEADER_HEIGHT + 20 }]}
-          contentContainerStyle={{ paddingBottom: 70, paddingLeft: 20 }}
-          enableAutomaticScroll={false}
-          enableOnAndroid={true}
-          keyboardOpeningTime={0}
-          extraScrollHeight={0}
-          keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}
-          nestedScrollEnabled
-          enableResetScrollToCoords={false}
-        >
+        ref={scrollRef}
+        style={[styles.formContent, { marginTop: HEADER_HEIGHT + 20 }]}
+        contentContainerStyle={{
+          paddingBottom: 120,
+          paddingLeft: 20,
+        }}
+        enableAutomaticScroll={true}
+        enableOnAndroid={true}
+        keyboardOpeningTime={0}
+        extraHeight={100}
+        extraScrollHeight={60}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+        nestedScrollEnabled
+        enableResetScrollToCoords={false}
+      >
           <DraftInfoBox></DraftInfoBox>
           
           {/* Form fields (composed from small, reusable components) */}
@@ -1351,12 +1374,22 @@ const updateForm = async ({ isDraft }) => {
           <CameraInput image={dokumentasi} title="Dokumentasi kunjungan 0/1" onImageSelected={setDok} />
 
           {/* Notes */}
-          <InputBox value={note} multiline={true} numberOfLines={5} title="Note Kunjungan (Hasil/Update Kunjungan)" onChangeText={setNote} />
+          <InputBox ref={noteInputRef} value={note} multiline={true} numberOfLines={5} title="Note Kunjungan (Hasil/Update Kunjungan)" onChangeText={setNote} 
+            onFocus={() => {
+              setTimeout(() => {
+                if (noteInputRef.current) {
+                  scrollRef.current?.scrollToFocusedInput(
+                    noteInputRef.current,
+                    220
+                  );
+                }
+              }, 250);
+            }}
+          />
 
           <Text>Mohon dicek kembali sebelum menyelesaikan task !!</Text>
         </KeyboardAwareScrollView>
         </TouchableWithoutFeedback>
-      </KeyboardAvoidingView>
 
 
       {/* Footer submit: only visible when keyboard and dropdown are closed */}

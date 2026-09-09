@@ -107,6 +107,8 @@ export default function Form2Screen({ navigation, route }) {
   const visitData = route?.params?.visitData;
 
   const originalFormRef = useRef(null);
+  const scrollRef = useRef(null);
+  const noteInputRef = useRef(null);
 
   const getSalesDetail = async () => {
     if (!isEdit || !formId) return;
@@ -838,14 +840,10 @@ const onSaveUpdate = () => updateForm({ isDraft: true });
   const getSalesUrl = (baseUrl, visitId) => `${baseUrl}/api/visits/${visitId}/sales`;
 
   // Helper to check empty string 
-  function isNonEmptyString (v) {typeof v === "string" && v.trim().length > 0};
+  function isNonEmptyString (v) { return typeof v === "string" && v.trim().length > 0};
 
   //Parse lat and longitude
   function parseCoords(coordsStr) {
-    console.log('===== PARSE COORDS DEBUG =====');
-    console.log('INPUT:', coordsStr);
-    console.log('TYPE:', typeof coordsStr);
-    console.log('JSON INPUT:', JSON.stringify(coordsStr));
 
     if (coordsStr == null) {
       console.log('FAILED: coords is null/undefined');
@@ -854,17 +852,12 @@ const onSaveUpdate = () => updateForm({ isDraft: true });
 
     const str = String(coordsStr).trim();
 
-    console.log('STRING VALUE:', str);
-
     if (!str) {
       console.log('FAILED: empty string');
       return null;
     }
 
     const parts = str.split(',');
-
-    console.log('RAW PARTS:', parts);
-    console.log('PARTS LENGTH:', parts.length);
 
     if (parts.length !== 2) {
       console.log('FAILED: parts length is not 2');
@@ -874,17 +867,8 @@ const onSaveUpdate = () => updateForm({ isDraft: true });
     const latString = parts[0].trim();
     const lngString = parts[1].trim();
 
-    console.log('LAT STRING:', latString);
-    console.log('LNG STRING:', lngString);
-
     const lat = Number(latString);
     const lng = Number(lngString);
-
-    console.log('LAT NUMBER:', lat);
-    console.log('LNG NUMBER:', lng);
-
-    console.log('LAT FINITE:', Number.isFinite(lat));
-    console.log('LNG FINITE:', Number.isFinite(lng));
 
     if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
       console.log('FAILED: invalid number');
@@ -900,9 +884,6 @@ const onSaveUpdate = () => updateForm({ isDraft: true });
       console.log('FAILED: longitude out of range');
       return null;
     }
-
-    console.log('SUCCESS:', { lat, lng });
-    console.log('==============================');
 
     return { lat, lng };
   }
@@ -994,6 +975,8 @@ const onSaveUpdate = () => updateForm({ isDraft: true });
   const submitForm = async ({ isDraft }) => {
     const baseUrl = API_BASE;
 
+    console.log('in submit form 2', API_BASE)
+
     const normalizeValue = (value, fallbackKeys = []) => {
       if (value == null) return "";
 
@@ -1067,7 +1050,7 @@ const onSaveUpdate = () => updateForm({ isDraft: true });
         return showError("Tolong isi nama lokasi");
       }
 
-      const normalized = {
+     const normalized = {
         salesName: normalizeValue(namaSales, ["value", "label"]),
         region: normalizeValue(region, ["value", "label"]),
         lokasi: normalizeValue(lokasi, ["label", "value"]),
@@ -1234,24 +1217,21 @@ const onSaveUpdate = () => updateForm({ isDraft: true });
       <FormHeader title="Sales Visit Non Faskes" navigation={navigation} isEdit={isEdit} formId={formId}  hasUnsavedChanges={hasUnsavedChanges} />
 
 
-      <KeyboardAvoidingView
-        style={{ flex: 1 }}
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
-      >
         <TouchableWithoutFeedback
           onPress={Keyboard.dismiss}
           accessible={false}
         >
           <KeyboardAwareScrollView
+            ref={scrollRef}
             style={[styles.formContent, { marginTop: HEADER_HEIGHT + 20 }]}
             contentContainerStyle={{
-              paddingBottom: 70,
+              paddingBottom: 120,
               paddingLeft: 20,
             }}
-            enableAutomaticScroll={false}
+            enableAutomaticScroll={true}
             enableOnAndroid={true}
             keyboardOpeningTime={0}
-            extraScrollHeight={0}
+            extraScrollHeight={60}
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
             nestedScrollEnabled
@@ -1304,11 +1284,22 @@ const onSaveUpdate = () => updateForm({ isDraft: true });
               />
 
               <InputBox
+                ref={noteInputRef}
                 value={note}
                 multiline={true}
                 numberOfLines={5}
                 title="Note Kunjungan"
                 onChangeText={setNote}
+                onFocus={() => {
+                  setTimeout(() => {
+                    if (noteInputRef.current) {
+                      scrollRef.current?.scrollToFocusedInput(
+                        noteInputRef.current,
+                        220
+                      );
+                    }
+                  }, 250);
+                }}
               />
 
               <Text style={{ fontWeight: "bold", marginTop: 20, fontSize: 18 }}>
@@ -1340,7 +1331,6 @@ const onSaveUpdate = () => updateForm({ isDraft: true });
             )} 
           </KeyboardAwareScrollView>
         </TouchableWithoutFeedback>
-      </KeyboardAvoidingView>
       </ImageBackground>
   );
 }

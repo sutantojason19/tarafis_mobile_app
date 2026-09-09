@@ -14,47 +14,62 @@
  * - Required indicator UI included automatically.
  * - Controlled input behavior to prevent uncontrolled state issues.
  */
-import React from 'react';
-import { View, Text, TextInput, StyleSheet } from 'react-native';
+import React, { forwardRef } from 'react';
+import {
+  View,
+  Text,
+  TextInput,
+  StyleSheet
+} from 'react-native';
 
-export default function InputBox({
-  title,
-  value,
-  onChangeText,
-  placeholder,
-  onEndEditing,
-  multiline = false,
-  numberOfLines = 1,
-  onBlur
-}) {
+const InputBox = forwardRef(function InputBox(
+  {
+    title,
+    value,
+    onChangeText,
+    placeholder,
+    onEndEditing,
+    multiline = false,
+    numberOfLines = 1,
+    onBlur,
+    onFocus,
+  },
+  ref
+) {
   return (
     <View style={styles.container}>
       <View style={styles.sectionHeader}>
         <View style={styles.accentBar} />
-        <Text style={styles.sectionTitle}>{title} <Text style={{ color: 'red' }}>*</Text></Text>
+        <Text style={styles.sectionTitle}>
+          {title}{' '}
+          <Text style={{ color: 'red' }}>*</Text>
+        </Text>
       </View>
+
       <TextInput
+        ref={ref}
         style={[
           styles.input,
-          multiline && { height: 120 }
+          multiline && { height: 120 },
         ]}
         value={value}
         onBlur={onBlur}
         onChangeText={onChangeText}
+        onFocus={onFocus}
         placeholder={placeholder}
         placeholderTextColor="#9CA3AF"
         multiline={multiline}
         numberOfLines={numberOfLines}
         textAlignVertical={multiline ? 'top' : 'center'}
         onEndEditing={(e) => {
-          console.log('[InputBox] onEndEditing fired:', e.nativeEvent?.text);
           onEndEditing?.(e);
         }}
       />
     </View>
   );
-}
+});
 
+export default InputBox;
 /* ------------------------------------------
  * Styles
  * ------------------------------------------ */

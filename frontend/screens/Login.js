@@ -33,6 +33,7 @@ export default function Login({ navigation }) {
   };
 
   const onLogin = async () => {
+    
     try {
       const url = `${API_BASE}/api/auth/login`;
 
@@ -85,8 +86,8 @@ export default function Login({ navigation }) {
         contentContainerStyle={styles.scrollContent}
         enableOnAndroid={true}
         keyboardShouldPersistTaps="handled"
-        extraScrollHeight={-10}
-        extraHeight={0}
+        extraScrollHeight={30}
+        extraHeight={80}
         showsVerticalScrollIndicator={false}
         bounces={false}
         style={{marginTop: 30}}

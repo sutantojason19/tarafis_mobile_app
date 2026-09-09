@@ -8,7 +8,6 @@
  * - Shows Save Draft/Cancel and Submit buttons on the final page.
  * - Disables the Back button when leftDisabled is true.
  */
-
 import React from "react";
 import {
   View,
