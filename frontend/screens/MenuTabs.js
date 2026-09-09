@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import {
   View,
   Text,
@@ -19,6 +19,7 @@ import TaskCard from '../components/TaskCard';
 import axios from 'axios';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import API_BASE from '../config/api';
+import { useFocusEffect } from '@react-navigation/native';
 
 import * as XLSX from 'xlsx';
 import * as FileSystem from 'expo-file-system/legacy';
@@ -73,7 +74,6 @@ const formatCustomerContacts = (value) => {
  * Determines card color based on visit_type + sales_category
  */
 const getFormColor = (item) => {
-  // console.log('in form_color')
   if (item.visit_type === 'technician_service') {
     return FORM_TYPE_COLORS.technician_service;
   }
@@ -321,8 +321,6 @@ const buildGlobalPhotoRows = (exportData) => {
         params.formTypes = filters.formTypes.join(',');
       }
 
-      // console.log('EXPORT PARAMS:' , params)
-
       const response = await axios.get(`${API_BASE}/api/visits/export`, {
         params,
         headers: {
@@ -559,8 +557,6 @@ const buildGlobalPhotoRows = (exportData) => {
 
     const params = {};
     const checkRole = await AsyncStorage.getItem('role');
-    // console.log(checkRole);
-
 
     if (checkRole !== 'admin') {
       params.user_id = userId;
@@ -706,9 +702,11 @@ const buildGlobalPhotoRows = (exportData) => {
     }
   };
 
-  useEffect(() => {
-    load();
-  }, []);
+  useFocusEffect(
+    useCallback(() => {
+      load();
+    }, [])
+  );
 
   const draftItems = filteredFormList.filter(i => Number(i.is_draft) === 1);
   const submittedItems = filteredFormList.filter(i => Number(i.is_draft) === 0);

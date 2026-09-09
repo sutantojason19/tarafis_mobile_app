@@ -24,6 +24,7 @@
  *  - axios is used for HTTP calls to benefit from cancellation and uniform error handling.
  */
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import { useFocusEffect } from '@react-navigation/native';
 import { 
   View, 
   StyleSheet, 
@@ -103,29 +104,10 @@ export default function Form1Screen({ navigation, route }) {
 
   const originalFormRef = useRef(null);
   const scrollRef = useRef(null);
-  const noteInputRef = useRef(null);
-
-  // const [keyboardHeight, setKeyboardHeight] = useState(0);
-
-  // useEffect(() => {
-  //   const showSub = Keyboard.addListener('keyboardDidShow', (e) => {
-  //     setKeyboardHeight(e.endCoordinates.height);
-  //   });
-
-  //   const hideSub = Keyboard.addListener('keyboardDidHide', () => {
-  //     setKeyboardHeight(0);
-  //   });
-
-  //   return () => {
-  //     showSub.remove();
-  //     hideSub.remove();
-  //   };
-  // }, []);
-  
+  const noteInputRef = useRef(null);  
   
   const isEdit = route?.params?.isEdit ?? false;
   const formId = route?.params?.visitId;
-  // console.log(formId)
   const visitData = route?.params?.visitData;
 
 const getSalesDetail = async () => {
@@ -284,6 +266,8 @@ const getSalesDetail = async () => {
   setDok(documentationValue);
   setCoords(coordsValue);
 
+  console.log(data)
+
   originalFormRef.current = buildComparableForm({
     namaSales: data.sales_name ?? '',
     region: data.region ?? '',
@@ -396,11 +380,16 @@ const getSalesDetail = async () => {
     coords,
   ]);
 
-  useEffect(() => {
-    if (isEdit) {
-      getSalesDetail();
-    }
-  }, [isEdit, formId]);
+  useFocusEffect(
+    useCallback(() => {
+      console.log('SCREEN FOCUSED');
+  
+      if (isEdit && formId) {
+        console.log('Calling getSalesDetail from focus');
+        getSalesDetail();
+      }
+    }, [isEdit, formId])
+  );
 
   /* -------------------------
    * Caching and cancellation helpers
@@ -577,7 +566,7 @@ const getSalesDetail = async () => {
   const getSalesUrl = (baseUrl, visitId) => `${baseUrl}/api/visits/${visitId}/sales`;
 
   // Helper to check empty string 
-  function isNonEmptyString (v) {typeof v === "string" && v.trim().length > 0};
+  function isNonEmptyString (v) { return typeof v === "string" && v.trim().length > 0};
 
   //Parse lat and longitude
   function parseCoords (coordsStr) {
@@ -673,9 +662,11 @@ const getSalesDetail = async () => {
     }
   };
 
-  const VISIT_FIELD_MAP = {
-     note: 'note',
-     is_draft: 'is_draft',
+ const VISIT_FIELD_MAP = {
+    note: 'note',
+    is_draft: 'is_draft',
+    latitude: 'latitude',
+    longitude: 'longitude',
   };
 
   const DETAIL_FIELD_MAP = {
@@ -887,28 +878,6 @@ const updateForm = async ({ isDraft }) => {
       fieldMap: DETAIL_FIELD_MAP,
     });
     
-    // Coordinates are nested, so handle them separately.
-
-    if (
-      !valuesAreEqual(
-        currentForm.coords?.latitude,
-        originalForm.coords?.latitude
-      )
-    ) {
-      visitUpdates.latitude =
-        currentForm.coords?.latitude ?? null;
-    }
-
-    if (
-      !valuesAreEqual(
-        currentForm.coords?.longitude,
-        originalForm.coords?.longitude
-      )
-    ) {
-      visitUpdates.longitude =
-        currentForm.coords?.longitude ?? null;
-    }
-
     /*
      * Always send draft status to the sales detail endpoint.
      *
@@ -1034,13 +1003,21 @@ const updateForm = async ({ isDraft }) => {
      * detection becomes false.
      */
     const savedForm = buildComparableForm({
-      ...currentForm,
+      namaSales,
+      region,
+      lokasi,
+      alamat,
+      users,
+      note,
       dok: uploadedDocumentation,
+      coords,
+      isDraft,
     });
 
     originalFormRef.current = savedForm;
 
-    await getSalesDetail()
+    originalFormRef.current = savedForm;
+
 
     Alert.alert(
       'Success',
@@ -1196,7 +1173,6 @@ const updateForm = async ({ isDraft }) => {
         visitDocPhotos,
       };
 
-      console.log(visitId)
 
       await axios.post(getSalesUrl(baseUrl, visitId), salesPayload, axiosCfg);
 
@@ -1272,7 +1248,7 @@ const updateForm = async ({ isDraft }) => {
           {/* Searchable hospital selector */}
           <SearchBar value={lokasi} title="Nama Lokasi (draft)" onDropdownOpenChange={setDropdownOpen} onPress={searchbarSelect} hospitalData={hospitals} />
 
-          {/* Location capture (GPS) */}
+          {/* Location capture (GPS)  change to geofence when production, for dev test change to plain*/}
           <CoordinateInput
             value={coords}
             onPress={setCoords}

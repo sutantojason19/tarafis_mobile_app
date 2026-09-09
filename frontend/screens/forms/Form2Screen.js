@@ -29,6 +29,7 @@ import CoordinateInput from '../../components/CoordinateInput';
 import DropdownPicker from '../../components/DropdownPicker';
 import CameraInput from '../../components/CameraInput';
 import Footer from '../../components/Footer';
+import { useFocusEffect } from '@react-navigation/native';
 import SearchBar from '../../components/SearchBar';
 import { nama_sales, regions } from "../../data/appData";
 import axios from 'axios';
@@ -36,41 +37,6 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import API_BASE from '../../config/api';
 import formBg from '../../assets/form_bg.png';
 import DraftInfoBox from '../../components/DraftInfoBox';
-
- // const dummyData = {
-  //   id: 146,
-  //   visit_id: "146",
-  //   visit_type: "sales",
-
-  //   visit_purpose: "Presentation",
-  //   sales_name: "Axel",
-  //   region: "jakarta",
-
-  //   location_name: "RS. Fatmawati",
-  //   location_address: "Jl. RS. Fatmawati Raya",
-
-  //   latitude: -6.2925,
-  //   longitude: 106.7942,
-
-  //   note: "Met with procurement team and discussed product pricing.",
-
-  //   photos: [
-  //     {
-  //       id: 1,
-  //       visit_id: 124,
-  //       form_type: 'sales',
-  //       photo_type: 'visit_documentation',
-  //       s3_key:
-  //         'visit_photos/sales/124/visit_documentation/1779345979910-15fb0b6f-40aa-4a6e-8605-8e18adf44065-C33804D2-15B7-4026-B77F-857834719E4A.jpg',
-  //       original_name:
-  //         'C33804D2-15B7-4026-B77F-857834719E4A.jpg',
-  //       mime_type: 'image/jpeg',
-  //       file_size: 350738,
-  //       created_at: '2026-05-21T13:46:20.000Z',
-  //     },
-  //   ],
-  // };
-
 
 /**
  * Height of the form header. Exported so other components/layouts can align with it.
@@ -111,33 +77,34 @@ export default function Form2Screen({ navigation, route }) {
   const noteInputRef = useRef(null);
 
   const getSalesDetail = async () => {
-    if (!isEdit || !formId) return;
+  if (!isEdit || !formId) {
+    return;
+  }
 
-    try {
-      const url = `${API_BASE}/api/visits/sales/${formId}`;
-      const token = await AsyncStorage.getItem('token');
+  try {
+    const url = `${API_BASE}/api/visits/sales/${formId}`;
+    const token = await AsyncStorage.getItem('token');
 
+    const response = await axios.get(url, {
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+    });
 
-      const response = await axios.get(url, {
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
-      });
+    const mergedData = {
+      ...visitData,
+      ...response.data,
+    };
 
-      const mergedData = {
-        ...visitData,
-        ...response.data,
-      };
+    await populateForm(mergedData);
 
-      await populateForm(mergedData);
+  } catch (error) {
 
-    } catch (error) {
-      console.error(
-        'error getting sales detail:',
-        error?.response?.data || error.message
-      );
-    }
-  };
+    console.error('Status:', error?.response?.status);
+    console.error('Response:', error?.response?.data);
+    console.error('Message:', error?.message);
+  }
+};
 
  const resolveExistingImages = useCallback(
      async obj => {
@@ -263,14 +230,14 @@ export default function Form2Screen({ navigation, route }) {
   };
 
   const buildComparableForm = ({
-  namaSales,
-  region,
-  lokasi,
-  alamat,
-  note,
-  dok,
-  coords,
-  tujuan,
+    namaSales,
+    region,
+    lokasi,
+    alamat,
+    note,
+    dok,
+    coords,
+    tujuan,
 }) => {
   const parsedCoords = parseCoords(coords);
 
@@ -333,11 +300,14 @@ const hasUnsavedChanges = useMemo(() => {
   ]);
 
 
-useEffect(() => {
-  if (isEdit) {
-    getSalesDetail();
-  }
-}, [isEdit, formId]);
+useFocusEffect(
+  useCallback(() => {
+
+    if (isEdit && formId) {
+      getSalesDetail();
+    }
+  }, [isEdit, formId])
+);
 
 const VISIT_FIELD_MAP = {
     note: 'note',
@@ -483,7 +453,6 @@ const patchJson = async (url, body, token) => {
 };
 
 const updateForm = async ({ isDraft }) => {
-  console.log('update called')
   try {
     if (!isEdit) {
       Alert.alert('Info', 'This form is read only.');
@@ -536,44 +505,12 @@ const updateForm = async ({ isDraft }) => {
       fieldMap: VISIT_FIELD_MAP,
     });
 
-    // console.log('========== UPDATE DEBUG ==========');
-    // console.log('FORM ID:', formId);
-    // console.log('RAW COORDS STATE:', coords);
-    // console.log('CURRENT LAT:', currentForm.latitude);
-    // console.log('CURRENT LNG:', currentForm.longitude);
-    // console.log('ORIGINAL LAT:', originalForm.latitude);
-    // console.log('ORIGINAL LNG:', originalForm.longitude);
-    // console.log('CURRENT FORM:', currentForm);
-    // console.log('ORIGINAL FORM:', originalForm);
-
     const detailUpdates = getMappedUpdates({
       current: currentForm,
       original: originalForm,
       fieldMap: DETAIL_FIELD_MAP,
     });
 
-    
-    // Coordinates are nested, so handle them separately.
-
-    if (
-      !valuesAreEqual(
-        currentForm.coords?.latitude,
-        originalForm.coords?.latitude
-      )
-    ) {
-      visitUpdates.latitude =
-        currentForm.coords?.latitude ?? null;
-    }
-
-    if (
-      !valuesAreEqual(
-        currentForm.coords?.longitude,
-        originalForm.coords?.longitude
-      )
-    ) {
-      visitUpdates.longitude =
-        currentForm.coords?.longitude ?? null;
-    }
 
     /*
      * Always send draft status to the sales detail endpoint.
@@ -646,8 +583,6 @@ const updateForm = async ({ isDraft }) => {
       );
     }
 
-    // console.log('updates to sales detail: ', detailUpdates)
-
     /*
      * This will always run because is_draft is always
      * included in detailUpdates.
@@ -703,13 +638,18 @@ const updateForm = async ({ isDraft }) => {
      * detection becomes false.
      */
     const savedForm = buildComparableForm({
-      ...currentForm,
+      namaSales,
+      region,
+      lokasi,
+      alamat,
+      note,
+      tujuan,
       dok: uploadedDocumentation,
+      coords,
     });
 
-    originalFormRef.current = savedForm;
 
-    await getSalesDetail()
+    originalFormRef.current = savedForm;
 
     Alert.alert(
       'Success',
@@ -975,8 +915,6 @@ const onSaveUpdate = () => updateForm({ isDraft: true });
   const submitForm = async ({ isDraft }) => {
     const baseUrl = API_BASE;
 
-    console.log('in submit form 2', API_BASE)
-
     const normalizeValue = (value, fallbackKeys = []) => {
       if (value == null) return "";
 
@@ -1231,6 +1169,7 @@ const onSaveUpdate = () => updateForm({ isDraft: true });
             enableAutomaticScroll={true}
             enableOnAndroid={true}
             keyboardOpeningTime={0}
+            extraHeight={100}
             extraScrollHeight={60}
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
@@ -1295,10 +1234,10 @@ const onSaveUpdate = () => updateForm({ isDraft: true });
                     if (noteInputRef.current) {
                       scrollRef.current?.scrollToFocusedInput(
                         noteInputRef.current,
-                        220
+                        240
                       );
                     }
-                  }, 250);
+                  }, 300);
                 }}
               />
 
