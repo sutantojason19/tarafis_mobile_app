@@ -1,0 +1,18 @@
+# Don't upload Git history
+.git/
+
+# Backend is not needed for the mobile build
+backend/
+
+# Don't upload EAS inspection folders
+frontend/.expo/
+frontend/eas-archive/
+frontend/eas-prebuild/
+frontend/node_modules/
+
+# Debug/log files
+*.log
+eas-debug.log
+
+# macOS
+.DS_Store

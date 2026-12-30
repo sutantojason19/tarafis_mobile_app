@@ -99,6 +99,8 @@ export default function Form1Screen({ navigation, route }) {
   const [resolvedImageUrls, setResolvedImageUrls] = useState({});
   const [loadingImages, setLoadingImages] = useState(false);
 
+  const [salesOptions, setSalesOptions] = useState([]);
+
   // coords to check when visiting hospital
   const [selectedHospital, setSelectedHospital] = useState(null);
 
@@ -452,6 +454,26 @@ const getSalesDetail = async () => {
     'Lainnya'
   ];
 
+  const fetchSales = async () => {
+    try {
+      const response = await axios.get(
+        `${API_BASE}/api/employees?role=sales`
+      );
+
+      const options = response.data.map((employee) => ({
+        label: employee.name,
+        value: String(employee.employee_id),
+      }));
+
+      setSalesOptions(options);
+    } catch (err) {
+      console.error(
+        "Failed to fetch sales employees:",
+        err?.response?.data || err.message
+      );
+    }
+  };
+
   /* -------------------------
    * Keyboard listeners (for hiding footer while keyboard open)
    * ------------------------- */
@@ -462,6 +484,10 @@ const getSalesDetail = async () => {
       showSub.remove();
       hideSub.remove();
     };
+  }, []);
+
+  useEffect(() => {
+    fetchSales();
   }, []);
 
   const onJumlahUserSelect = (value) => {
@@ -605,62 +631,79 @@ const getSalesDetail = async () => {
     return "image/jpeg";
   };
 
-  const uploadImageToS3 = async ({
-    image,
-    visitId,
-    formType,
-    photoType,
-  }) => {
-    if (!image?.uri) return null;
+ const uploadImageToS3 = async ({
+  image,
+  visitId,
+  formType,
+  photoType,
+}) => {
+  if (!image?.uri) return null;
 
-    try {
-      const baseUrl = API_BASE;
-      const mimeType = getMimeType(image);
-      const fileName =
-        image.fileName ||
-        image.name ||
-        image.uri.split("/").pop() ||
-        "photo.jpg";
+  try {
+    const baseUrl = API_BASE;
+    const mimeType = getMimeType(image);
 
-      const fileResponse = await fetch(image.uri);
-      const blob = await fileResponse.blob();
+    const fileName =
+      image.fileName ||
+      image.name ||
+      image.uri.split("/").pop() ||
+      "photo.jpg";
 
-      const fileSize = image.fileSize ?? image.size ?? blob.size;
+    const fileResponse = await fetch(image.uri);
+    const blob = await fileResponse.blob();
 
-      const presignRes = await axios.post(`${baseUrl}/api/uploads/presign`, {
+    const fileSize =
+      image.fileSize ??
+      image.size ??
+      blob.size;
+
+    const presignRes = await axios.post(
+      `${baseUrl}/api/uploads/presign`,
+      {
         fileName,
         contentType: mimeType,
         fileSize,
         visitId,
         formType,
         photoType,
-      });
-
-      const { uploadUrl, key } = presignRes.data;
-
-      const uploadRes = await fetch(uploadUrl, {
-        method: "PUT",
-        headers: {
-          "Content-Type": mimeType,
-        },
-        body: blob,
-      });
-
-      if (!uploadRes.ok) {
-        throw new Error(`S3 upload failed with status ${uploadRes.status}`);
       }
+    );
 
-      return {
-        key,
-        mimeType,
-        fileSize,
-        originalName: fileName,
-      };
-    } catch (err) {
-      console.error("Image upload failed:", err?.response?.data || err.message || err);
-      throw new Error("Image upload failed");
+    const { uploadUrl, key } = presignRes.data;
+
+    const uploadRes = await fetch(uploadUrl, {
+      method: "PUT",
+      headers: {
+        "Content-Type": mimeType,
+      },
+      body: blob,
+    });
+
+    if (!uploadRes.ok) {
+      const errorBody = await uploadRes.text();
+
+      throw new Error(
+        `S3 upload failed with status ${uploadRes.status}: ${errorBody}`
+      );
     }
-  };
+
+    return {
+      key,
+      mimeType,
+      fileSize,
+      originalName: fileName,
+    };
+  } catch (err) {
+    console.error(
+      "Image upload failed:",
+      err?.response?.data ||
+      err?.message ||
+      err
+    );
+
+    throw new Error("Image upload failed");
+  }
+};
 
  const VISIT_FIELD_MAP = {
     note: 'note',
@@ -1231,7 +1274,12 @@ const updateForm = async ({ isDraft }) => {
           <DraftInfoBox></DraftInfoBox>
           
           {/* Form fields (composed from small, reusable components) */}
-          <DropdownPicker value={namaSales} title="Nama Sales (draft)" options={nama_sales} onSelect={setNamaSales} />
+          <DropdownPicker
+            value={namaSales}
+            title="Nama Sales (draft)"
+            options={salesOptions}
+            onSelect={setNamaSales}
+          />
 
           {/* Region dropdown triggers fetching hospitals */}
           <DropdownPicker value={region} title="Region" options={regions} onSelect={onSelectRegion} />

@@ -66,6 +66,8 @@ export default function Form2Screen({ navigation, route }) {
   const [saving, setSaving] = useState(false);          // save the 
   const [loadingImages, setLoadingImages] = useState(false); 
 
+  const [salesOptions, setSalesOptions] = useState([]);
+
   const [resolvedImageUrls, setResolvedImageUrls] = useState({});
   
   const isEdit = route?.params?.isEdit ?? false;
@@ -849,61 +851,108 @@ const onSaveUpdate = () => updateForm({ isDraft: true });
   };
 
   const uploadImageToS3 = async ({
-    image,
-    visitId,
-    formType,
-    photoType,
-  }) => {
-    if (!image?.uri) return null;
+  image,
+  visitId,
+  formType,
+  photoType,
+}) => {
+  if (!image?.uri) {
+    return null;
+  }
 
-    try {
-      const baseUrl = API_BASE;
-      const mimeType = getMimeType(image);
-      const fileName =
-        image.fileName ||
-        image.name ||
-        image.uri.split("/").pop() ||
-        "photo.jpg";
+  try {
 
-      const fileResponse = await fetch(image.uri);
-      const blob = await fileResponse.blob();
+    const baseUrl = API_BASE;
+    const mimeType = getMimeType(image);
 
-      const fileSize = image.fileSize ?? image.size ?? blob.size;
+    const fileName =
+      image.fileName ||
+      image.name ||
+      image.uri.split("/").pop() ||
+      "photo.jpg";
 
-      const presignRes = await axios.post(`${baseUrl}/api/uploads/presign`, {
-        fileName,
-        contentType: mimeType,
-        fileSize,
-        visitId,
-        formType,
-        photoType,
-      });
+    // STEP 1: Read local image
+    const fileResponse = await fetch(image.uri);
 
-      const { uploadUrl, key } = presignRes.data;
+    const blob = await fileResponse.blob();
 
-      const uploadRes = await fetch(uploadUrl, {
-        method: "PUT",
-        headers: {
-          "Content-Type": mimeType,
-        },
-        body: blob,
-      });
+    const fileSize =
+      image.fileSize ??
+      image.size ??
+      blob.size;
 
-      if (!uploadRes.ok) {
-        throw new Error(`S3 upload failed with status ${uploadRes.status}`);
-      }
+    // STEP 2: Get presigned URL
 
-      return {
-        key,
-        mimeType,
-        fileSize,
-        originalName: fileName,
-      };
-    } catch (err) {
-      console.error("Image upload failed:", err?.response?.data || err.message || err);
-      throw new Error("Image upload failed");
+    const presignPayload = {
+      fileName,
+      contentType: mimeType,
+      fileSize,
+      visitId,
+      formType,
+      photoType,
+    };
+
+
+    const presignRes = await axios.post(
+      `${baseUrl}/api/uploads/presign`,
+      presignPayload
+    );
+
+    const { uploadUrl, key } = presignRes.data;
+
+    if (!uploadUrl) {
+      throw new Error("Backend did not return uploadUrl");
     }
-  };
+
+    if (!key) {
+      throw new Error("Backend did not return key");
+    }
+
+    // STEP 3: Upload to S3
+
+    const uploadRes = await fetch(uploadUrl, {
+      method: "PUT",
+      headers: {
+        "Content-Type": mimeType,
+      },
+      body: blob,
+    });
+
+    if (!uploadRes.ok) {
+      const responseText = await uploadRes.text();
+
+      console.error(" S3 ERROR RESPONSE:", responseText);
+
+      throw new Error(
+        `S3 upload failed: ${uploadRes.status} ${responseText}`
+      );
+    }
+
+    return {
+      key,
+      mimeType,
+      fileSize,
+      originalName: fileName,
+    };
+  } catch (err) {
+
+    if (err?.response) {
+      console.error("Axios response:", {
+        status: err.response.status,
+        data: err.response.data,
+        headers: err.response.headers,
+      });
+    }
+
+    if (err?.request) {
+      console.error("Axios request existed but failed:", err.request);
+    }
+
+    console.error("Full error:", err);
+
+    throw err; // keep original error while debugging
+  }
+};
 
   /* -------------------------
   * submitForm()
@@ -1132,6 +1181,26 @@ const onSaveUpdate = () => updateForm({ isDraft: true });
   const onSubmit = () => submitForm({ isDraft: false });
   const onSave = () => submitForm({ isDraft: true });
 
+  const fetchSales = async () => {
+    try {
+      const response = await axios.get(
+        `${API_BASE}/api/employees?role=sales`
+      );
+
+      const options = response.data.map((employee) => ({
+        label: employee.name,
+        value: String(employee.employee_id),
+      }));
+
+      setSalesOptions(options);
+    } catch (err) {
+      console.error(
+        "Failed to fetch sales employees:",
+        err?.response?.data || err.message
+      );
+    }
+  };
+
   /* -------------------------
    * Keyboard visibility listeners
    * - Hide footer submit while typing
@@ -1144,6 +1213,10 @@ const onSaveUpdate = () => updateForm({ isDraft: true });
       hideSub.remove();
     };
   }, []);
+
+  useEffect(() => {
+      fetchSales();
+    }, []);
 
   /* -------------------------
    * Render
@@ -1182,7 +1255,7 @@ const onSaveUpdate = () => updateForm({ isDraft: true });
               <DropdownPicker
                 value={namaSales}
                 title="Nama Sales (draft)"
-                options={nama_sales}
+                options={salesOptions}
                 onSelect={setNamaSales}
               />
 
